@@ -25,6 +25,7 @@ export type Teacher = {
   phone: string;
 };
 export type Course = {
+  billingMode?: "course" | "month";
   id: string;
   name: string;
   subjectId: string;
@@ -43,7 +44,13 @@ export type Enrollment = {
   id: string;
   studentId: string;
   courseId: string;
-  status: "Chờ lớp" | "Đang học" | "Hoàn thành";
+  status:
+    | "Chờ lớp"
+    | "Đang học"
+    | "Hoàn thành"
+    | "Bảo lưu"
+    | "Thôi học"
+    | "Chuyển lớp";
   created: string;
 };
 export type Lesson = {
@@ -70,6 +77,7 @@ export type Checkin = {
   simulated: boolean;
 };
 export type Invoice = {
+  period?: string;
   id: string;
   enrollmentId: string;
   studentId: string;
@@ -99,6 +107,7 @@ export type Payroll = {
   approvedAt?: string;
 };
 export type Expense = {
+  method?: "Tiền mặt" | "Chuyển khoản";
   id: string;
   category: string;
   description: string;
@@ -115,7 +124,7 @@ export type Draft = {
   content: string;
   reason: string;
   courseId: string | null;
-  status: "Chờ duyệt" | "Đã gửi" | "Bỏ qua";
+  status: "Chờ duyệt" | "Đã gửi" | "Đã duyệt" | "Bỏ qua";
   created: string;
   warehouseAt: string;
 };
@@ -142,6 +151,14 @@ export type Audit = {
   created: string;
 };
 export type Operations = {
+  refunds?: {
+    id: string;
+    receiptId: string;
+    invoiceId: string;
+    amount: number;
+    date: string;
+    method: string;
+  }[];
   students: Student[];
   teachers: Teacher[];
   users: User[];

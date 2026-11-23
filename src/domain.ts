@@ -70,12 +70,26 @@ function createInvoice(
       .filter((e) => e.studentId === studentId && e.status === "Đang học")
       .map((e) => o.courses.find((c) => c.id === e.courseId)!.subjectId),
   );
-  const gross = course.sessions * course.price;
+  const period =
+    course.billingMode === "month"
+      ? [course.start.slice(0, 7), today().slice(0, 7)].sort().at(-1)
+      : undefined;
+  const billableSessions = period
+    ? o.lessons.filter(
+        (l) => l.courseId === course.id && l.date.startsWith(period),
+      ).length
+    : course.sessions;
+  const gross = billableSessions * course.price;
+  ensure(
+    gross > 0 && Number.isSafeInteger(gross),
+    "Lớp không có buổi tính phí trong kỳ hoặc học phí không hợp lệ.",
+  );
   const discount =
     subjects.size >= 2
       ? Math.round((gross * o.settings.discountRate) / 100)
       : 0;
   const invoice: Invoice = {
+    ...(period ? { period } : {}),
     id: uid("HP"),
     enrollmentId,
     studentId,
@@ -96,11 +110,20 @@ function enroll(o: Operations, studentId: string, courseId: string) {
   ensure(c.status !== "Đã kết thúc", "Lớp đã kết thúc.");
   ensure(st.grade === c.grade, "Khối học viên không phù hợp với lớp.");
   ensure(
-    !o.enrollments.some((e) => e.studentId === st.id && e.courseId === c.id),
+    !o.enrollments.some(
+      (e) =>
+        e.studentId === st.id &&
+        e.courseId === c.id &&
+        ["Chờ lớp", "Đang học", "Bảo lưu"].includes(e.status),
+    ),
     "Học viên đã được xếp vào lớp này.",
   );
   ensure(
-    o.enrollments.filter((e) => e.courseId === c.id).length < c.capacity,
+    o.enrollments.filter(
+      (e) =>
+        e.courseId === c.id &&
+        ["Chờ lớp", "Đang học", "Bảo lưu"].includes(e.status),
+    ).length < c.capacity,
     "Lớp đã đủ sĩ số.",
   );
   const hadActive = o.enrollments.some(
@@ -291,6 +314,7 @@ export function applyAction(
     const dates = sessionDates(p.start, days, +p.sessions);
     ensure(dates.length === +p.sessions, "Không sinh được đủ buổi học.");
     const c: Course = {
+      billingMode: p.billingMode === "month" ? "month" : "course",
       id: uid("LOP"),
       name: p.name,
       subjectId: p.subjectId,

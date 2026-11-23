@@ -177,7 +177,8 @@ export function saveCarePlan(state: AppState, plan: CarePlan): AppState {
           d.studentId === plan.studentId &&
           d.kind === plan.kind &&
           (d.status === "Chờ duyệt" ||
-            (d.warehouseAt === plan.warehouseAt && d.status === "Đã gửi")),
+            (d.warehouseAt === plan.warehouseAt &&
+              ["Đã gửi", "Đã duyệt"].includes(d.status))),
       )
     )
       return state;

@@ -1,4 +1,25 @@
-# Trung tâm Tri Thức Việt — Demo phiên bản 2
+# Trung tâm Tri Thức Việt — phiên bản 2.1
+
+## Phần quản trị máy chủ mới
+
+Đã bổ sung chế độ quản trị có **Node API + SQLite + đăng nhập và kiểm tra quyền tại backend**, đồng thời giữ bản demo mẫu cũ độc lập. Cần **Node.js 24+** (đã kiểm tra với Node 26).
+
+```powershell
+npm install
+npm run dev
+```
+
+Mở **http://127.0.0.1:5174/quan-tri**, tạo chủ sở hữu và cơ sở đầu tiên; không có mật khẩu mặc định, không tự nạp dữ liệu giả. Lệnh dev khởi động cả API 3040 và Vite 5174. Dữ liệu tại `data/tri-thuc-viet.sqlite`, được bỏ qua khỏi Git. Bản demo mẫu bên dưới vẫn ở `/`, dùng localStorage riêng.
+
+- [Cách thiết lập, vận hành, backup và phục hồi](docs/HUONG_DAN_QUAN_TRI.md)
+- [GAP Analysis trước nâng cấp](docs/GAP_ANALYSIS.md)
+- [Kết quả nâng cấp và các phần chưa hoàn thành](docs/KET_QUA_NANG_CAP.md)
+- [API và ma trận quyền](docs/API.md)
+- [Chín nhóm sơ đồ phân tích thiết kế](docs/THIET_KE_MIS.md)
+
+Chưa triển khai production. Tạo QR không xác nhận đã thanh toán; thông báo chỉ ở hàng đợi khi chưa cấu hình kênh gửi. Các tích hợp và phần tồn đọng được ghi rõ trong tài liệu kết quả.
+
+## Bản demo học thuật 2.0 được giữ lại
 
 Ứng dụng web xây mới theo [yêu cầu bản mới](docs/yeu-cau-v2.md): **5 phân hệ nghiệp vụ → kho dữ liệu ETL → phân tích và tác tử chăm sóc**. Một cơ sở, ba người quản lý/góp vốn và bảy giáo viên mẫu. React + TypeScript + Vite, dữ liệu lưu trong trình duyệt. Không cần máy chủ nghiệp vụ, cơ sở dữ liệu cài riêng hoặc khóa API.
 
@@ -62,14 +83,13 @@ Kiểm thử gồm mở lớp nguyên tử, học phí/ưu đãi, thu một ph�
 
 `npm run build` tạo thư mục `dist/` để triển khai static; `npm run preview` xem bản build tại http://127.0.0.1:4174. Có thể phục vụ `dist/` bằng máy chủ static khác. Dữ liệu lưu theo origin, nên địa chỉ local và bản trực tuyến có bộ dữ liệu demo riêng.
 
-| Tệp | Vai trò |
-| --- | --- |
-| `src/types.ts`, `src/domain.ts` | Mô hình và thao tác nghiệp vụ nguyên tử |
-| `src/seed.ts` | Dữ liệu mẫu tương đối theo ngày chạy |
-| `src/finance.ts` | Học phí, lương, lãi lỗ, phân bổ |
-| `src/warehouse.ts` | ETL, ẩn tên, báo cáo, rủi ro, gợi ý |
-| `src/agent.ts` | Tác tử quy tắc, tiến trình từng bước, tạo nháp |
-| `src/context.tsx` | Lưu/khôi phục localStorage và ngữ cảnh người dùng |
-| `src/pages/`, `src/Dialogs.tsx` | Các màn hình và biểu mẫu |
-| `src/App.tsx`, `src/styles.css` | Điều hướng theo vai trò, điện thoại và phiếu in |
-
+| Tệp                             | Vai trò                                           |
+| ------------------------------- | ------------------------------------------------- |
+| `src/types.ts`, `src/domain.ts` | Mô hình và thao tác nghiệp vụ nguyên tử           |
+| `src/seed.ts`                   | Dữ liệu mẫu tương đối theo ngày chạy              |
+| `src/finance.ts`                | Học phí, lương, lãi lỗ, phân bổ                   |
+| `src/warehouse.ts`              | ETL, ẩn tên, báo cáo, rủi ro, gợi ý               |
+| `src/agent.ts`                  | Tác tử quy tắc, tiến trình từng bước, tạo nháp    |
+| `src/context.tsx`               | Lưu/khôi phục localStorage và ngữ cảnh người dùng |
+| `src/pages/`, `src/Dialogs.tsx` | Các màn hình và biểu mẫu                          |
+| `src/App.tsx`, `src/styles.css` | Điều hướng theo vai trò, điện thoại và phiếu in   |

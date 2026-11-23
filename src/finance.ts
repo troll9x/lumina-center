@@ -10,6 +10,9 @@ export const invoiceBalance = (o: Operations, i: Invoice) =>
   i.amount -
   o.receipts
     .filter((r) => r.invoiceId === i.id)
+    .reduce((sum, r) => sum + r.amount, 0) +
+  (o.refunds || [])
+    .filter((r) => r.invoiceId === i.id)
     .reduce((sum, r) => sum + r.amount, 0);
 export function invoiceStatus(o: Operations, i: Invoice) {
   const remaining = invoiceBalance(o, i);
@@ -51,6 +54,18 @@ export function payrollAllocations(o: Operations, p: Payroll) {
 }
 export function operationalFacts(o: Operations): FactFinance[] {
   const rows: FactFinance[] = [];
+  for (const r of o.refunds || []) {
+    const i = o.invoices.find((i) => i.id === r.invoiceId)!;
+    rows.push({
+      id: r.id,
+      date: r.date,
+      kind: "Thu học phí",
+      amount: -r.amount,
+      courseId: i.courseId,
+      studentId: i.studentId,
+      teacherId: null,
+    });
+  }
   for (const r of o.receipts) {
     const i = o.invoices.find((i) => i.id === r.invoiceId)!;
     rows.push({

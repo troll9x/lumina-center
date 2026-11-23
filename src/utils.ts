@@ -6,7 +6,7 @@ export const today = () =>
     day: "2-digit",
   }).format(new Date());
 export const now = () => new Date().toISOString();
-export const uid = (p: string) => `${p}-${crypto.randomUUID().slice(0, 8)}`;
+export const uid = (p: string) => `${p}-${crypto.randomUUID()}`;
 export const money = (n: number) =>
   new Intl.NumberFormat("vi-VN").format(Math.round(n)) + " đ";
 export const compactMoney = (n: number) =>
