@@ -1,3 +1,5 @@
+> **Cập nhật PDF v3:** tài liệu bên dưới mô tả bản trước. Hướng dẫn hiện hành: [demo PDF v3](../HUONG_DAN_DEMO_PDF_V3.md) và [API PDF v3](API_PDF_V3.md). Quản trị hiện ở `/` hoặc `/quan-tri`; bản demo ETL cũ ở `/demo-v2`.
+
 # Phân tích thiết kế theo phần mềm đã triển khai
 
 Phạm vi: chế độ `/quan-tri` và `/dang-ky` cục bộ. Bản demo `/` vẫn dùng localStorage riêng. Đối chiếu `API.md`, SQL trong `server/migrations`, hàm nghiệp vụ trong `server/service.mjs` và `src/domain.ts`. Sơ đồ không coi ngân hàng, Zalo hay LLM là đã tích hợp.

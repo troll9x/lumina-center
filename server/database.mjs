@@ -106,8 +106,21 @@ export function writeState(db, branch, state) {
     );
   for (const m of state.ops.messages)
     db.prepare(
-      "INSERT OR IGNORE INTO outbox(id,branch_id,student_id,type,content,created_at) VALUES(?,?,?,?,?,?)",
-    ).run(m.id, branch, m.studentId, m.type, m.content, m.created);
+      "INSERT OR IGNORE INTO outbox(id,branch_id,student_id,type,content,created_at,status,channel) VALUES(?,?,?,?,?,?,?,?)",
+    ).run(
+      m.id,
+      branch,
+      m.studentId,
+      m.type,
+      m.content,
+      m.created,
+      state.ops.students.find((s) => s.id === m.studentId)?.guardianConsent
+        ?.granted
+        ? "pending_configuration"
+        : "awaiting_consent",
+      state.ops.students.find((s) => s.id === m.studentId)?.contactChannel ||
+        "zalo",
+    );
   db.prepare("UPDATE branch_state SET revision=?,data=? WHERE branch_id=?").run(
     state.ops.revision,
     JSON.stringify(state),

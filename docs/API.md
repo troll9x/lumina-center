@@ -1,3 +1,5 @@
+> **Cập nhật PDF v3:** tài liệu bên dưới mô tả bản trước. Hướng dẫn hiện hành: [demo PDF v3](../HUONG_DAN_DEMO_PDF_V3.md) và [API PDF v3](API_PDF_V3.md). Quản trị hiện ở `/` hoặc `/quan-tri`; bản demo ETL cũ ở `/demo-v2`.
+
 # API quản trị cục bộ — phiên bản 2.1
 
 Backend: `server/app.mjs`, mặc định `127.0.0.1:3040`; Vite proxy `/api`. JSON UTF-8, giới hạn 1 MiB. Không dùng token trong localStorage. Các route chưa liệt kê không tồn tại; không có API xóa giao dịch.

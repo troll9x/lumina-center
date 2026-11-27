@@ -1,3 +1,4 @@
+import { presentationForms } from "./presentationForms";
 export type InputSpec = {
   key: string;
   label: string;
@@ -23,7 +24,7 @@ const select = (key: string, label: string, source: string, optional = false) =>
   f(key, label, "select", { source, optional });
 const opts = (key: string, label: string, options: string[]) =>
   f(key, label, "select", { options });
-export const forms: FormSpec[] = [
+const originalForms: FormSpec[] = [
   {
     action: "completeWork",
     title: "Hoàn thành công việc được giao",
@@ -574,3 +575,16 @@ export const forms: FormSpec[] = [
     ],
   },
 ];
+
+export const forms: FormSpec[] = [
+  ...originalForms.filter((f) => !["etl", "distribution"].includes(f.action)),
+  ...presentationForms,
+].map((f) => ({
+  ...f,
+  module:
+    f.module === "training"
+      ? "students"
+      : f.module === "tuition"
+        ? "finance"
+        : f.module,
+}));

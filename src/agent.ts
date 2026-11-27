@@ -15,7 +15,10 @@ export type AgentStep = {
   plan?: CarePlan;
   summary?: boolean;
 };
-export function* careSteps(w: Warehouse): Generator<AgentStep> {
+export function* careSteps(
+  w: Warehouse,
+  includeCurrentDebt = false,
+): Generator<AgentStep> {
   const all = risks(w)
     .filter((r) => r.endingCourseId || r.level === "Cao")
     .sort((a, b) => a.studentId.localeCompare(b.studentId));
@@ -40,12 +43,12 @@ export function* careSteps(w: Warehouse): Generator<AgentStep> {
     };
     let plan: CarePlan;
     const c = w.dimCourses.find((c) => c.id === r.endingCourseId);
-    if (r.overdue > 0) {
+    if ((includeCurrentDebt ? r.debt : r.overdue) > 0) {
       plan = {
         studentId: r.studentId,
         kind: "Nhắc học phí",
-        reason: `Công nợ quá hạn ${money(r.overdue)}. Ưu tiên xử lý học phí, chưa mời học tiếp.`,
-        template: `Trung tâm Tri Thức Việt xin chào Anh/Chị. Học phí của {HOC_VIEN} còn quá hạn ${money(r.overdue)}. Anh/Chị vui lòng kiểm tra và phản hồi để Trung tâm hỗ trợ đối chiếu. Trung tâm cảm ơn Anh/Chị.`,
+        reason: `Công nợ ${money(includeCurrentDebt ? r.debt : r.overdue)}. Ưu tiên xử lý học phí, chưa mời học tiếp.`,
+        template: `Trung tâm Tri Thức Việt xin chào Anh/Chị. Học phí của {HOC_VIEN} còn ${money(includeCurrentDebt ? r.debt : r.overdue)}. Anh/Chị vui lòng kiểm tra và phản hồi để Trung tâm hỗ trợ đối chiếu. Trung tâm cảm ơn Anh/Chị.`,
         courseId: null,
         warehouseAt: w.loadedAt,
       };

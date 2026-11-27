@@ -4,7 +4,6 @@ import {
   operationalFacts,
   profitSummary,
 } from "../src/finance.ts";
-import { careSteps, saveCarePlan } from "../src/agent.ts";
 import { ensure, today, monthOffset } from "../src/utils.ts";
 import {
   id,
@@ -17,6 +16,14 @@ import {
 } from "./database.mjs";
 import { check, permissions, passwordHash, roleLabels } from "./security.mjs";
 import { createHash } from "node:crypto";
+import {
+  presentationActions,
+  runPresentation,
+  runDirectCare,
+  presentationSnapshot,
+  checkPeriod,
+} from "./presentation.mjs";
+import { loadPresentationDemo } from "./presentationDemo.mjs";
 
 const leadership = ["owner", "director", "branch_manager"];
 const numeric = (n, zero = false) => {
@@ -128,6 +135,7 @@ export function actorState(state, actor) {
 function scopedState(state, actor) {
   const s = structuredClone(state),
     o = s.ops;
+  s.warehouse = null;
   o.users = [];
   if (leadership.includes(actor.role)) return s;
   o.audit = [];
@@ -251,17 +259,7 @@ export function report(state, extra, period) {
     ?.filter((a) => a.effective <= today())
     .sort((a, b) => b.effective.localeCompare(a.effective))[0];
   const benefits = newest?.benefits || [];
-  const distributable = Math.max(
-    0,
-    recognized -
-      summary.expenses -
-      Math.max(
-        0,
-        Math.round(
-          ((recognized - summary.expenses) * o.settings.reserveRate) / 100,
-        ),
-      ),
-  );
+  const distributable = summary.distributable;
   const allFacts = operationalFacts(o);
   const trend = [-2, -1, 0].map((offset) => {
     const month = monthOffset(offset),
@@ -387,6 +385,9 @@ export function snapshot(db, branch, actor, period = today().slice(0, 7)) {
     );
   return {
     state,
+    presentation: financial
+      ? presentationSnapshot(db, branch, readState(db, branch), actor)
+      : null,
     extra,
     permissions: permissions(actor.role),
     role: actor.role,
@@ -495,8 +496,26 @@ export function execute(db, branch, actor, action, p, key) {
     }
     let state = actorState(readState(db, branch), actor),
       value;
+    checkPeriod(db, branch, action, p, state);
     const o = state.ops;
-    if (action === "addSubject") {
+    let bankReference;
+    if (action === "loadPdfDemo") {
+      state = loadPresentationDemo(db, branch, actor, state, p);
+      value = "Đã nạp 100 học viên mẫu PDF v3";
+    } else if (presentationActions.includes(action)) {
+      const result = runPresentation({
+        db,
+        branch,
+        actor,
+        state,
+        action,
+        p,
+        records,
+      });
+      state = result.state;
+      value = result.value;
+      bankReference = result.reference;
+    } else if (action === "addSubject") {
       value = id("subject");
       o.subjects.push({
         id: value,
@@ -956,14 +975,14 @@ export function execute(db, branch, actor, action, p, key) {
       }
       value = l.id;
     } else if (action === "agent") {
-      ensure(state.warehouse, "Chạy ETL trước.");
-      for (const step of careSteps(state.warehouse))
-        if (step.plan) state = saveCarePlan(state, step.plan);
+      state = runDirectCare(state);
       value = "agent";
     } else {
-      // Never allow off-date simulation in the operational API.
+      // Off-date simulation is restricted to the explicitly loaded demo branch.
       ensure(
-        p.simulate !== true,
+        p.simulate !== true ||
+          db.prepare("SELECT is_demo FROM branches WHERE id=?").get(branch)
+            ?.is_demo === 1,
         "Chế độ máy chủ không cho phép giả lập thời gian.",
       );
       if (action === "payment" && p.method === "Chuyển khoản") {
@@ -977,6 +996,7 @@ export function execute(db, branch, actor, action, p, key) {
           "Mã giao dịch ngân hàng đã được ghi nhận.",
         );
       }
+      if (action === "expense") date(p.date);
       if (action === "expense" || action === "payPayroll")
         ensure(
           ["Tiền mặt", "Chuyển khoản"].includes(p.method || "Tiền mặt"),
@@ -1005,6 +1025,11 @@ export function execute(db, branch, actor, action, p, key) {
       const result = applyAction(state, actor.account_id, action, p);
       state = result.state;
       value = result.value;
+      if (action === "payment" && p.date) {
+        date(p.date);
+        ensure(p.date <= today(), "Ngày thu không hợp lệ.");
+        state.ops.receipts.find((r) => r.id === value).date = p.date;
+      }
       if (action === "checkin") {
         const c = state.ops.checkins.find((c) => c.id === value),
           l = state.ops.lessons.find((l) => l.id === c.lessonId),
@@ -1037,7 +1062,14 @@ export function execute(db, branch, actor, action, p, key) {
           state.ops.audit[0].action = "Duyệt thông báo, chờ cấu hình kênh gửi";
       }
     }
+    state.warehouse = null;
     writeState(db, branch, state);
+    if (bankReference)
+      db.prepare("INSERT INTO payment_references VALUES(?,?,?)").run(
+        branch,
+        bankReference,
+        value,
+      );
     if (action === "payment" && p.method === "Chuyển khoản")
       db.prepare("INSERT INTO payment_references VALUES(?,?,?)").run(
         branch,
@@ -1094,6 +1126,26 @@ function validateRecord(db, branch, actor, kind, p, state) {
       ownership,
       responsibility: text(p.responsibility, "trách nhiệm"),
     });
+    if (p.accountId) {
+      ensure(
+        db
+          .prepare("SELECT 1 FROM grants WHERE branch_id=? AND account_id=?")
+          .get(branch, p.accountId),
+        "Tài khoản thành viên không thuộc cơ sở.",
+      );
+      ensure(
+        !records(db, branch, "member").some((m) => m.accountId === p.accountId),
+        "Tài khoản đã liên kết thành viên.",
+      );
+      data.accountId = p.accountId;
+    }
+    if (p.teacherId) {
+      ensure(
+        o.teachers.some((t) => t.id === p.teacherId),
+        "Giáo viên không thuộc cơ sở.",
+      );
+      data.teacherId = p.teacherId;
+    }
   } else if (kind === "agreement") {
     const benefits = p.benefits;
     ensure(

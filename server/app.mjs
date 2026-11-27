@@ -1,3 +1,4 @@
+import { startWeeklyCare } from "./weeklyCare.mjs";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import {
@@ -25,6 +26,7 @@ import {
   session,
   grant,
   roleLabels,
+  check,
 } from "./security.mjs";
 import { createBranch, addAccount, execute, snapshot } from "./service.mjs";
 
@@ -99,7 +101,7 @@ export function createApp({
         let size = 0;
         for await (const chunk of req) {
           size += chunk.length;
-          if (size > 1024 * 1024)
+          if (size > (path.endsWith("/actions") ? 5 : 1) * 1024 * 1024)
             return send(res, 413, { error: "Yêu cầu quá lớn." });
           chunks.push(chunk);
         }
@@ -232,6 +234,9 @@ export function createApp({
               key,
               branch,
             );
+            db.prepare(
+              "UPDATE branches SET signer_account_id=? WHERE id=?",
+            ).run(key, branch);
             audit(
               db,
               branch,
@@ -357,6 +362,10 @@ export function createApp({
           return send(res, 403, { error: "Chỉ chủ sở hữu tạo cơ sở." });
         const key = transaction(db, () => {
           const key = createBranch(db, body);
+          db.prepare("UPDATE branches SET signer_account_id=? WHERE id=?").run(
+            auth.account_id,
+            key,
+          );
           db.prepare("INSERT INTO grants VALUES(?,?,'owner',NULL,NULL)").run(
             auth.account_id,
             key,
@@ -365,6 +374,26 @@ export function createApp({
           return key;
         });
         return send(res, 201, { value: key });
+      }
+      const attachment = path.match(
+        /^\/api\/branches\/([^/]+)\/evidence\/([^/]+)$/,
+      );
+      if (attachment && req.method === "GET") {
+        const g = grant(db, auth.account_id, attachment[1]);
+        check(g.role, "attachEvidence");
+        const file = db
+          .prepare("SELECT * FROM evidence WHERE branch_id=? AND id=?")
+          .get(attachment[1], attachment[2]);
+        if (!file) return send(res, 404, { error: "Không tìm thấy chứng từ." });
+        res.writeHead(200, {
+          "Content-Type": file.mime,
+          "Content-Length": file.size,
+          "Cache-Control": "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Content-Disposition": "inline",
+        });
+        res.end(file.bytes);
+        return;
       }
       const match = path.match(
         /^\/api\/branches\/([^/]+)\/(state|actions|accounts|grants|revoke|admissions-settings)$/,
@@ -520,9 +549,11 @@ if (
   resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 ) {
   const port = Number(process.env.TTV_PORT || 3040);
-  const { server } = createApp({
+  const { server, db } = createApp({
     databasePath: process.env.TTV_DATABASE || "data/tri-thuc-viet.sqlite",
   });
+  const stopCare = startWeeklyCare(db);
+  server.on("close", stopCare);
   server.listen(port, "127.0.0.1", () =>
     console.log(`Tri Thuc Viet API: http://127.0.0.1:${port}/quan-tri`),
   );

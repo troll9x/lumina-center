@@ -15,9 +15,7 @@ import {
   BookOpen,
   Wallet,
   ShieldCheck,
-  LayoutDashboard,
   GraduationCap,
-  Database,
   LogOut,
   RefreshCw,
   Download,
@@ -27,8 +25,16 @@ import {
 import { Panel, PageHeader, Metric, Empty, Field, Badge } from "../components";
 import { money, today, dateLabel } from "../utils";
 import { invoiceBalance } from "../finance";
-import { risks } from "../warehouse";
+import { risks, suggestedClasses } from "../warehouse";
 import { forms, type FormSpec } from "./forms";
+import { PresentationPanels } from "./PresentationPanels";
+import { transferReference } from "../directReports";
+import {
+  readDrafts,
+  saveDraft,
+  discardDraft,
+  syncDrafts,
+} from "../offlineDrafts";
 import "./manage.css";
 
 type Row = Record<string, any>;
@@ -55,17 +61,15 @@ type Snapshot = {
   accounts: Row[];
   staffPayrolls: Row[];
   directory: Row[];
+  presentation: Row | null;
 };
 const modules = [
-  ["dashboard", "Tổng quan", LayoutDashboard],
-  ["organization", "Tổ chức & hợp tác", Building2],
-  ["staff", "Nhân sự & lương", GraduationCap],
-  ["students", "Tuyển sinh & học viên", Users],
-  ["training", "Đào tạo & phòng học", BookOpen],
-  ["tuition", "Học phí & thanh toán", Wallet],
-  ["finance", "Tài chính quản trị", Wallet],
-  ["intelligence", "Kho & chăm sóc", Database],
-  ["security", "Tài khoản & nhật ký", ShieldCheck],
+  ["finance", "Tài chính", Wallet],
+  ["organization", "Góp vốn và phân chia", Building2],
+  ["staff", "Giáo viên và lương", GraduationCap],
+  ["students", "Học viên và lớp học", Users],
+  ["intelligence", "Báo cáo và chăm sóc", BookOpen],
+  ["security", "Quản trị hệ thống", ShieldCheck],
 ] as const;
 async function api(path: string, csrf = "", body?: any, key?: string) {
   const response = await fetch(path, {
@@ -174,14 +178,15 @@ export default function ServerApp() {
   const [status, setStatus] = useState<Row | null>(null),
     [me, setMe] = useState<Session | null>(null),
     [branch, setBranch] = useState(""),
-    [view, setView] = useState("dashboard"),
+    [view, setView] = useState("intelligence"),
     [data, setData] = useState<Snapshot | null>(null),
     [period, setPeriod] = useState(today().slice(0, 7)),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
     [busy, setBusy] = useState(false),
     [form, setForm] = useState<FormSpec | null>(null),
-    [search, setSearch] = useState("");
+    [search, setSearch] = useState(""),
+    [draftRevision, setDraftRevision] = useState(0);
   const seq = useRef(0);
   async function loadSession() {
     const s = await api("/api/status");
@@ -225,19 +230,68 @@ export default function ServerApp() {
     setError("");
     setNotice("");
     try {
+      const datedPayload =
+        action === "payment" ? { date: today(), ...payload } : payload;
       const result = await api(
         `/api/branches/${branch}/actions`,
         me!.csrf,
-        { action, payload },
+        { action, payload: datedPayload },
         key,
       );
       await refresh();
       setNotice(`Đã ghi nhận thành công · ${result.value}`);
       setForm(null);
     } catch (e) {
+      if (
+        e instanceof TypeError &&
+        (action === "attendance" ||
+          (action === "payment" && payload.method === "Tiền mặt"))
+      ) {
+        try {
+          saveDraft(localStorage, me!.id, branch, {
+            key,
+            action,
+            payload:
+              action === "payment" ? { date: today(), ...payload } : payload,
+            savedAt: new Date().toISOString(),
+          });
+          setDraftRevision((v) => v + 1);
+          setNotice(
+            "Mất kết nối. Đã lưu nháp trên máy này; chưa ghi sổ, chưa cập nhật công nợ. Đồng bộ khi có mạng.",
+          );
+          setForm(null);
+          return;
+        } catch (storageError) {
+          setError(`Không lưu được nháp: ${(storageError as Error).message}`);
+          throw storageError;
+        }
+      }
       setError((e as Error).message);
       throw e;
     } finally {
+      setBusy(false);
+    }
+  }
+  async function synchronize() {
+    setBusy(true);
+    setError("");
+    try {
+      await syncDrafts(localStorage, me!.id, branch, (d) =>
+        api(
+          `/api/branches/${branch}/actions`,
+          me!.csrf,
+          { action: d.action, payload: d.payload },
+          d.key,
+        ),
+      );
+      await refresh();
+      setNotice("Đã đồng bộ nháp vào dữ liệu máy chủ.");
+    } catch (e) {
+      setError(
+        `Chưa đồng bộ xong; nháp còn lại được giữ nguyên: ${(e as Error).message}`,
+      );
+    } finally {
+      setDraftRevision((v) => v + 1);
       setBusy(false);
     }
   }
@@ -291,14 +345,16 @@ export default function ServerApp() {
     );
   if (!me) return <Auth setup={status.setupRequired} onSuccess={loadSession} />;
   const o = data?.state.ops;
+  void draftRevision;
+  const offline = readDrafts(localStorage, me.id, branch);
   const visible = modules.filter(
     ([key]) =>
-      key === "dashboard" ||
+      key === "intelligence" ||
       key === "security" ||
       forms.some(
         (f) => f.module === key && data?.permissions.includes(f.action),
       ) ||
-      (["training", "students", "tuition", "staff"].includes(key) &&
+      (["students", "finance", "staff"].includes(key) &&
         ["teacher", "parent", "student"].includes(data?.role || "")),
   );
   const display = modules.find((m) => m[0] === view)?.[1] || "Tổng quan";
@@ -313,7 +369,8 @@ export default function ServerApp() {
             TRI THỨC VIỆT<small>Quản trị trung tâm</small>
           </strong>
         </a>
-        <nav>
+        <nav aria-label="Các phân hệ quản trị">
+          <small className="v3-nav-label">QUẢN TRỊ KINH DOANH</small>
           {visible.map(([key, title, Icon]) => (
             <button
               key={key}
@@ -330,7 +387,7 @@ export default function ServerApp() {
             </button>
           ))}
         </nav>
-        <a href="/">Mở bản demo học thuật</a>
+        <a href="/demo-v2">Mở bản demo v2 lưu cục bộ</a>
         <p>
           Chế độ máy chủ
           <br />
@@ -347,7 +404,7 @@ export default function ServerApp() {
               value={branch}
               onChange={(e) => {
                 setBranch(e.target.value);
-                setView("dashboard");
+                setView("intelligence");
               }}
             >
               {me.branches.map((b) => (
@@ -403,7 +460,48 @@ export default function ServerApp() {
           )}
           {data && o && (
             <>
-              {(view === "dashboard" || view === "finance") && (
+              {offline.length > 0 && (
+                <Panel
+                  title={`Nháp chờ đồng bộ trên máy này (${offline.length})`}
+                  description="Nháp chưa ghi sổ. Chỉ đồng bộ trong tài khoản và cơ sở hiện tại; máy chủ kiểm tra lại quyền, công nợ và khóa kỳ."
+                >
+                  <button
+                    className="btn primary"
+                    disabled={busy}
+                    onClick={synchronize}
+                  >
+                    Đồng bộ nháp
+                  </button>
+                  {offline.map((d) => (
+                    <div className="v3-allocation" key={d.key}>
+                      <span>
+                        {d.action === "payment" ? "Thu tiền mặt" : "Điểm danh"}{" "}
+                        · {d.savedAt} ·{" "}
+                        {d.payload.amount
+                          ? money(d.payload.amount)
+                          : d.payload.lessonId}
+                      </span>
+                      <button
+                        className="btn secondary small"
+                        disabled={busy}
+                        onClick={() => {
+                          discardDraft(localStorage, me.id, branch, d.key);
+                          setDraftRevision((v) => v + 1);
+                        }}
+                      >
+                        Bỏ nháp này
+                      </button>
+                    </div>
+                  ))}
+                </Panel>
+              )}
+              {data.branch.is_demo === 1 && (
+                <p className="manage-note v3-demo">
+                  DỮ LIỆU GIẢ LẬP · PDF v3 · 100 học viên · Không phát sinh
+                  thanh toán hay gửi tin thật.
+                </p>
+              )}
+              {(view === "intelligence" || view === "finance") && (
                 <>
                   <div className="manage-period">
                     <Field label="Kỳ báo cáo">
@@ -459,9 +557,9 @@ export default function ServerApp() {
                       )}
                     </Field>
                     <p>
-                      Doanh thu được ghi nhận theo dịch vụ đã hoàn thành; thực
-                      thu phản ánh tiền nhận. Chi phí gồm lương đã duyệt, dòng
-                      tiền chỉ trừ khoản đã trả.
+                      Lợi nhuận quản trị = thực thu thuần − chi phí, gồm lương
+                      đã duyệt. Dòng tiền chỉ trừ khoản chi đã trả. Báo cáo cập
+                      nhật từ dữ liệu dùng chung.
                     </p>
                   </div>
                   {data.report ? (
@@ -472,7 +570,7 @@ export default function ServerApp() {
                           ["Thực thu thuần", data.report.income],
                           ["Doanh thu ghi nhận", data.report.recognized],
                           ["Chi phí", data.report.expenses],
-                          ["Lợi nhuận ghi nhận", data.report.accrualProfit],
+                          ["Lợi nhuận quản trị", data.report.net],
                           ["Dòng tiền thuần", data.report.cashFlow],
                           ["Công nợ hiện tại", data.report.debt],
                           ["Nợ quá hạn", data.report.overdue],
@@ -526,7 +624,7 @@ export default function ServerApp() {
                       </Panel>
                       <Panel
                         title="Lãi/lỗ theo lớp trên cơ sở thực thu"
-                        description="Khác với lợi nhuận theo doanh thu ghi nhận ở phía trên."
+                        description="Thu và chi được phân bổ về từng lớp; chi chung phân bổ theo buổi học."
                       >
                         <DataTable
                           rows={data.report.rows}
@@ -764,7 +862,17 @@ export default function ServerApp() {
                       return special(`/api/branches/${branch}/revoke`, p);
                     if (form.action === "$password")
                       return special("/api/password", p);
-                    return perform(form.action, p, k);
+                    return perform(
+                      form.action,
+                      {
+                        ...p,
+                        ...(["checkin", "attendance"].includes(form.action) &&
+                        data.branch.is_demo === 1
+                          ? { simulate: true }
+                          : {}),
+                      },
+                      k,
+                    );
                   }}
                 />
               )}
@@ -777,6 +885,14 @@ export default function ServerApp() {
                 />
               </div>
               <ModuleData view={view} data={data} search={search} />
+              <PresentationPanels
+                key={branch + view}
+                data={data}
+                branch={branch}
+                busy={busy}
+                command={perform}
+                view={view}
+              />
             </>
           )}
         </main>
@@ -892,20 +1008,33 @@ function Auth({
             {busy ? "Đang xử lý…" : setup ? "Tạo hệ thống" : "Đăng nhập"}
           </button>
         </form>
-        <a href="/">Về bản demo học thuật</a>
+        <a href="/demo-v2">Xem bản demo v2 lưu cục bộ</a>
       </div>
     </main>
   );
 }
 function options(source: string, data: Snapshot, me: Session): Row[] {
   const o = data.state.ops;
+  if (source === "refreshPeriods")
+    return (data.presentation?.profitPeriods || []).map((p: Row) => ({
+      ...p,
+      name: `${p.period} · ${p.id}`,
+    }));
+  if (source === "profitPeriods")
+    return (data.presentation?.profitPeriods || [])
+      .filter((p: Row) => p.status === "awaiting_confirmation")
+      .map((p: Row) => ({ ...p, name: `${p.period} · ${p.id}` }));
+  if (source === "reopenRequests")
+    return (data.presentation?.reopenRequests || [])
+      .filter((p: Row) => p.status === "pending")
+      .map((p: Row) => ({ ...p, name: `${p.period} · ${p.reason}` }));
   if (source === "todayLessons") {
     const teacher = me.branches.find(
       (b) => b.id === data.branch.id,
     )?.teacher_id;
     return o.lessons.filter(
       (l: Row) =>
-        l.date === today() &&
+        (l.date === today() || data.branch.is_demo === 1) &&
         l.teacherId === teacher &&
         !o.checkins.some((c: Row) => c.lessonId === l.id),
     );
@@ -956,7 +1085,7 @@ function choiceLabel(r: Row, data: Snapshot) {
     `${r.id}${r.studentId ? " · " + (o.students.find((s: Row) => s.id === r.studentId)?.name || "") : ""}${r.courseId ? " · " + (o.courses.find((s: Row) => s.id === r.courseId)?.name || "") : ""}${r.date ? " · " + dateLabel(r.date) : ""}${r.month ? " · " + r.month : ""}${r.kind ? " · " + r.kind : ""}${r.status ? " · " + r.status : ""}`
   );
 }
-function ActionForm({
+export function ActionForm({
   spec,
   data,
   me,
@@ -1211,6 +1340,14 @@ function ActionForm({
 }
 
 const labels: Record<string, string> = {
+  member_id: "Thành viên",
+  agreed_percent: "Quyền lợi thỏa thuận (%)",
+  effective_date: "Ngày ghi nhận",
+  channel: "Kênh gửi",
+  contactChannel: "Kênh liên hệ",
+  guardianConsent: "Đồng ý liên hệ",
+  title: "Đề xuất",
+  count: "Số lượng",
   applicant: "Học viên đăng ký",
   guardian: "Người giám hộ",
   message: "Nhu cầu",
@@ -1308,8 +1445,8 @@ const labels: Record<string, string> = {
   accountName: "Chủ tài khoản",
 };
 const values: Record<string, string> = {
-  owner: "Chủ sở hữu",
-  director: "Giám đốc",
+  owner: "Người đứng tên / chủ sở hữu",
+  director: "Thành viên điều hành",
   branch_manager: "Quản lý cơ sở",
   accountant: "Kế toán",
   admissions: "Tuyển sinh",
@@ -1343,6 +1480,10 @@ const values: Record<string, string> = {
   discount: "Giảm phải thu",
   pending_configuration: "Chưa cấu hình kênh gửi",
   done: "Hoàn thành",
+  awaiting_consent: "Chờ đồng ý liên hệ",
+  zalo: "Zalo",
+  sms: "SMS",
+  paper: "Phiếu giấy",
 };
 function DataTable({
   rows,
@@ -1366,6 +1507,8 @@ function DataTable({
   ];
   function format(key: string, value: any): string {
     if (value === undefined || value === null) return "—";
+    if (key === "guardianConsent")
+      return value.granted ? `Đã đồng ý · ${value.guardian}` : "Chưa đồng ý";
     if (Array.isArray(value))
       return value
         .map((v) =>
@@ -1413,6 +1556,7 @@ function DataTable({
       key.endsWith("Id") ||
       [
         "staff_id",
+        "member_id",
         "invoice_id",
         "student_id",
         "requested_by",
@@ -1458,7 +1602,7 @@ function DataTable({
     </div>
   );
 }
-function ModuleData({
+export function ModuleData({
   view,
   data,
   search,
@@ -1480,7 +1624,7 @@ function ModuleData({
   }));
   return (
     <div className="manage-panels">
-      {view === "dashboard" && (
+      {view === "intelligence" && (
         <>
           {panel("Lịch học trong phạm vi", o.lessons, [
             "date",
@@ -1504,6 +1648,18 @@ function ModuleData({
             "ownership",
             "responsibility",
           ])}
+          {panel(
+            "Nhật ký góp vốn / góp công",
+            data.presentation?.contributions || [],
+            [
+              "member_id",
+              "kind",
+              "amount",
+              "agreed_percent",
+              "effective_date",
+              "terms",
+            ],
+          )}
           {panel("Lịch sử vốn/sở hữu", x.memberHistory || [], [
             "id",
             "name",
@@ -1596,6 +1752,8 @@ function ModuleData({
             "grade",
             "parent",
             "zalo",
+            "contactChannel",
+            "guardianConsent",
             "status",
           ])}
           {panel("Kiểm tra đầu vào", x.assessment || [], [
@@ -1619,7 +1777,7 @@ function ModuleData({
           ])}
         </>
       )}
-      {view === "training" && (
+      {view === "students" && (
         <>
           {panel("Môn học", o.subjects, ["id", "name", "price"])}
           {panel("Chương trình", x.program || [], [
@@ -1671,7 +1829,7 @@ function ModuleData({
           ])}
         </>
       )}
-      {view === "tuition" && (
+      {view === "finance" && (
         <>
           {panel("Khoản phải thu và công nợ", invoiceRows, [
             "id",
@@ -1754,15 +1912,58 @@ function ModuleData({
       {view === "intelligence" && (
         <>
           <p className="manage-note">
-            Kho gần nhất: {data.state.warehouse?.loadedAt || "Chưa nạp"}. Tác tử
-            sử dụng quy tắc, chưa tích hợp LLM. Duyệt tin chỉ đưa vào hàng đợi,
-            không khẳng định đã gửi qua kênh bên ngoài.
+            Báo cáo đọc trực tiếp từ cơ sở dữ liệu dùng chung, không cần ETL.
+            Tác tử sử dụng quy tắc, chưa tích hợp LLM. Duyệt tin chỉ đưa vào
+            hàng đợi, không khẳng định đã gửi qua kênh bên ngoài. Lịch hằng
+            tuần:{" "}
+            {data.branch.care_enabled
+              ? "đang bật (cần máy chủ chạy)"
+              : "đang tắt"}
+            .
           </p>
           {panel(
-            "Rủi ro từ dữ liệu kho",
-            data.state.warehouse ? risks(data.state.warehouse) : [],
+            "Rủi ro từ dữ liệu hiện tại",
+            data.presentation?.analysis
+              ? risks(data.presentation.analysis as any)
+              : [],
             ["studentId", "score", "level", "attendance", "overdue"],
           )}
+          {data.presentation?.analysis &&
+            panel(
+              "Gợi ý mở lớp theo danh sách chờ",
+              suggestedClasses(data.presentation.analysis as any),
+              ["title", "detail", "count", "type"],
+            )}
+          {data.presentation?.analysis &&
+            panel(
+              "Sĩ số và chuyên cần từng lớp",
+              o.courses.map((c: Row) => {
+                const students = o.enrollments.filter(
+                  (e: Row) => e.courseId === c.id && e.status === "Đang học",
+                );
+                const learning = o.attendance.filter((a: Row) =>
+                  o.lessons.some(
+                    (l: Row) =>
+                      l.id === a.lessonId &&
+                      l.courseId === c.id &&
+                      l.date <= today(),
+                  ),
+                );
+                return {
+                  name: c.name,
+                  count: students.length,
+                  attendance: learning.length
+                    ? Math.round(
+                        (learning.filter((a: Row) => a.status !== "Vắng")
+                          .length *
+                          100) /
+                          learning.length,
+                      )
+                    : "Chưa có dữ liệu",
+                };
+              }),
+              ["name", "count", "attendance"],
+            )}
           {panel("Bản nháp chăm sóc", o.drafts, [
             "id",
             "studentId",
@@ -1776,11 +1977,13 @@ function ModuleData({
             "reason",
             "status",
           ])}
+          <MessagePrint data={data} />
           {panel("Hàng đợi thông báo", data.outbox, [
             "id",
             "student_id",
             "type",
             "content",
+            "channel",
             "status",
           ])}
         </>
@@ -1813,7 +2016,7 @@ function PaymentTools({ data }: { data: Snapshot }) {
     invoice = o.invoices.find((i: Row) => i.id === invoiceId),
     receipt = o.receipts.find((r: Row) => r.id === receiptId);
   const amount = invoice ? invoiceBalance(o, invoice) : 0;
-  const ref = invoiceId.replace(/[^A-Za-z0-9]/g, "").slice(0, 25);
+  const ref = transferReference(invoiceId);
   const qrUrl =
     data.bank && invoice && amount > 0
       ? `https://img.vietqr.io/image/${data.bank.bankCode}-${data.bank.accountNumber}-compact2.svg?${new URLSearchParams({ amount: String(amount), addInfo: ref, accountName: data.bank.accountName })}`
@@ -1841,6 +2044,11 @@ function PaymentTools({ data }: { data: Snapshot }) {
             ))}
           </select>
         </Field>
+        {invoice && (
+          <p>
+            Mã đối soát: <strong>{ref}</strong> · Còn phải thu {money(amount)}
+          </p>
+        )}
         {!data.bank ? (
           <p>
             Cần chủ sở hữu/giám đốc cấu hình tài khoản nhận tiền trước khi tạo
@@ -1920,6 +2128,46 @@ function PaymentTools({ data }: { data: Snapshot }) {
               <p>Người ghi nhận: {receipt.actor}</p>
               <small>
                 Biên nhận thanh toán, không thay thế hóa đơn điện tử.
+              </small>
+            </div>
+          </>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+function MessagePrint({ data }: { data: Snapshot }) {
+  const [id, setId] = useState("");
+  const item = data.outbox.find((r) => r.id === id);
+  return (
+    <Panel
+      title="In thông báo cho phụ huynh"
+      description="Kênh phiếu giấy dành cho phụ huynh không dùng Zalo/SMS. Chọn đúng thông báo và kiểm tra trước khi in."
+    >
+      <div className="v3-tools">
+        <Field label="Thông báo đã lập">
+          <select value={id} onChange={(e) => setId(e.target.value)}>
+            <option value="">Chọn thông báo</option>
+            {data.outbox.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.student_id} · {r.type} · {r.channel}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {item && (
+          <>
+            <button className="btn secondary" onClick={() => window.print()}>
+              In phiếu thông báo
+            </button>
+            <div className="manage-receipt">
+              <h2>{data.branch.name}</h2>
+              <h3>THÔNG BÁO ĐẾN PHỤ HUYNH</h3>
+              <p>{item.content}</p>
+              <small>
+                Mã {item.id} · Trạng thái: {values[item.status] || item.status}.
+                In phiếu không đồng nghĩa đã gửi hay đã thanh toán.
               </small>
             </div>
           </>

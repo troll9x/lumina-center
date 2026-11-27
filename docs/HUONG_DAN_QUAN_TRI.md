@@ -1,3 +1,5 @@
+> **Cập nhật PDF v3:** tài liệu bên dưới mô tả bản trước. Hướng dẫn hiện hành: [demo PDF v3](../HUONG_DAN_DEMO_PDF_V3.md) và [API PDF v3](API_PDF_V3.md). Quản trị hiện ở `/` hoặc `/quan-tri`; bản demo ETL cũ ở `/demo-v2`.
+
 # Chạy và sử dụng chế độ quản trị máy chủ
 
 Tài liệu này dành cho phần mở rộng 2.1, không thay thế kịch bản demo mẫu 2.0 tại `HUONG_DAN_DEMO.md`.

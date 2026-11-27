@@ -6,6 +6,14 @@ export type User = {
 };
 export type Subject = { id: string; name: string; price: number };
 export type Student = {
+  contactChannel?: "zalo" | "sms" | "paper";
+  guardianConsent?: {
+    granted: boolean;
+    guardian: string;
+    purpose: string;
+    recordedAt: string;
+    recordedBy: string;
+  };
   id: string;
   name: string;
   birth: string;

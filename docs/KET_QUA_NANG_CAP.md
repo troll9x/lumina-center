@@ -1,3 +1,5 @@
+> **Cập nhật PDF v3:** tài liệu bên dưới mô tả bản trước. Hướng dẫn hiện hành: [demo PDF v3](../HUONG_DAN_DEMO_PDF_V3.md) và [API PDF v3](API_PDF_V3.md). Quản trị hiện ở `/` hoặc `/quan-tri`; bản demo ETL cũ ở `/demo-v2`.
+
 # Kết quả rà soát và nâng cấp cục bộ
 
 Ngày: 23/11/2026. Thư mục: `Trung_tam_tri_thuc_Viet`. Phạm vi đã làm: một đợt nâng cấp nền tảng vận hành và nghiệp vụ ưu tiên từ bản demo 2.0 sang 2.1. **Chưa coi toàn bộ prompt hệ thống hoàn chỉnh là đã đạt; các hạng mục tồn đọng được liệt kê cụ thể bên dưới.** Không triển khai production, không đẩy bản này lên GitHub, không xóa dữ liệu người dùng, không ghi đè localStorage mẫu.

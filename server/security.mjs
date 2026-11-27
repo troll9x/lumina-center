@@ -23,8 +23,8 @@ export function verifyPassword(password, stored) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 export const roleLabels = {
-  owner: "Chủ sở hữu",
-  director: "Giám đốc",
+  owner: "Người đứng tên / chủ sở hữu",
+  director: "Thành viên điều hành",
   branch_manager: "Quản lý cơ sở",
   accountant: "Kế toán",
   admissions: "Tuyển sinh",
@@ -34,6 +34,21 @@ export const roleLabels = {
 };
 const leadership = ["owner", "director", "branch_manager"];
 const policies = {
+  careSchedule: ["owner", "director", "branch_manager"],
+  loadPdfDemo: ["owner"],
+  linkMember: ["owner"],
+  contribution: ["owner", "director"],
+  prepareDistribution: ["owner", "director"],
+  refreshDistribution: ["owner"],
+  confirmShare: ["owner", "director"],
+  finalizeDistribution: ["owner"],
+  lockPeriod: ["owner"],
+  requestReopen: [...leadership, "accountant"],
+  approveReopen: ["owner"],
+  attachEvidence: [...leadership, "accountant"],
+  importBankStatement: [...leadership, "accountant"],
+  postBankMatch: [...leadership, "accountant"],
+  guardianConsent: [...leadership, "admissions"],
   completeWork: [...leadership, "admissions", "accountant", "teacher"],
   student: [...leadership, "admissions"],
   enroll: [...leadership, "admissions"],
@@ -56,7 +71,7 @@ const policies = {
   completeTask: [...leadership, "admissions"],
   settings: leadership,
   subject: leadership,
-  etl: leadership,
+  etl: [],
   adjustment: [...leadership, "accountant"],
   approveAdjustment: ["owner", "director"],
   rejectAdjustment: ["owner", "director"],
@@ -78,7 +93,7 @@ const policies = {
   equipment: leadership,
   reconciliation: [...leadership, "accountant"],
   recognition: [...leadership, "accountant"],
-  distribution: ["owner", "director"],
+  distribution: [],
   bank: ["owner", "director"],
   addSubject: leadership,
   createStaffPayroll: [...leadership, "accountant"],

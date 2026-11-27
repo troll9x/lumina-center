@@ -1,3 +1,5 @@
+> **Cập nhật PDF v3:** tài liệu bên dưới mô tả bản trước. Hướng dẫn hiện hành: [HUONG_DAN_DEMO_PDF_V3.md](HUONG_DAN_DEMO_PDF_V3.md). Quản trị hiện ở `/` hoặc `/quan-tri`; bản demo ETL cũ ở `/demo-v2`.
+
 # Hướng dẫn thuyết trình và demo — Trung tâm Tri Thức Việt
 
 Tài liệu dành cho người trực tiếp trình chiếu bản 2. Mỗi chặng có thao tác, kết quả cần chỉ trên màn hình và lời nói gợi ý. Kịch bản đầy đủ khoảng **20–25 phút**; cuối tài liệu có bản rút gọn, câu hỏi phản biện và cách xử lý khi demo lệch dữ liệu.

@@ -4,8 +4,10 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, unlinkSync, rmdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runWeeklyCare, careWeek } from "../server/weeklyCare.mjs";
 import { createApp } from "../server/app.mjs";
 import { openDatabase, readState } from "../server/database.mjs";
+import { transferReference } from "../src/directReports.ts";
 import { today, addDays } from "../src/utils.ts";
 import { execFileSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -402,7 +404,7 @@ test("API: roles and branch scope restrict reads/writes including teacher/parent
   assert.equal(readState(f.db, f.branch).ops.expenses.length, 1);
   assert.equal((await f.action("approvePayroll", { id: pay })).status, 400);
 });
-test("API: governance, room conflict, learning lifecycle, ETL and real outbox", async (t) => {
+test("API: governance, room conflict, learning lifecycle, direct reports and consent-gated outbox", async (t) => {
   const f = await fixture(t),
     c = await f.course();
   assert.equal(
@@ -464,9 +466,15 @@ test("API: governance, room conflict, learning lifecycle, ETL and real outbox", 
     reason: "Recovered",
   });
   assert.equal(readState(f.db, f.branch).ops.enrollments[0].status, "Đang học");
-  await f.ok("etl", {});
+  assert.equal((await f.action("etl", {})).status, 403);
+  const direct = await f.request(
+    `/api/branches/${f.branch}/state`,
+    undefined,
+    f.owner,
+  );
+  assert.equal(direct.data.state.warehouse, null);
   assert(
-    !JSON.stringify(readState(f.db, f.branch).warehouse.dimStudents).includes(
+    !JSON.stringify(direct.data.presentation.analysis.dimStudents).includes(
       "Learner A",
     ),
   );
@@ -477,7 +485,7 @@ test("API: governance, room conflict, learning lifecycle, ETL and real outbox", 
   });
   const out = f.db.prepare("SELECT * FROM outbox").all();
   assert.equal(out.length, 1);
-  assert.equal(out[0].status, "pending_configuration");
+  assert.equal(out[0].status, "awaiting_consent");
   assert.throws(
     () =>
       f.db
@@ -614,25 +622,25 @@ test("API: recognized revenue differs from cash, quarter/year reports, cashbook 
     terms: "Full benefit",
     benefits: [{ memberId: member, percent: 100 }],
   });
-  await f.ok("distribution", {
-    name: "Monthly decision",
+  await f.ok("linkMember", { memberId: member, accountId: f.owner.id });
+  const share = await f.ok("prepareDistribution", {
     period: today().slice(0, 7),
-    notes: "Approved allocation",
   });
+  await f.ok("confirmShare", { id: share, note: "Reviewed my allocation" });
+  await f.ok("finalizeDistribution", { id: share });
   const snapshot2 = await f.request(
     `/api/branches/${f.branch}/state`,
     undefined,
     f.owner,
   );
-  assert.equal(snapshot2.data.extra.distribution[0].distributable, 40000);
+  assert.equal(snapshot2.data.presentation.profitPeriods[0].profit, 90000);
   assert.equal(
-    (
-      await f.action("distribution", {
-        name: "Duplicate",
-        period: today().slice(0, 7),
-        notes: "Same period",
-      })
-    ).status,
+    snapshot2.data.presentation.profitPeriods[0].status,
+    "confirmed",
+  );
+  assert.equal(
+    (await f.action("prepareDistribution", { period: today().slice(0, 7) }))
+      .status,
     400,
   );
   const year = today().slice(0, 4),
@@ -690,7 +698,7 @@ test("API: durable SQLite, migrations, backup, logout and authentication after r
   assert.equal(readState(other, f.branch).ops.students.length, 1);
   assert.equal(
     other.prepare("SELECT count(*) n FROM schema_migrations").get().n,
-    4,
+    5,
   );
   other.close();
   assert.equal((await f.request("/api/logout", {}, f.owner)).status, 200);
@@ -879,4 +887,311 @@ test("API: monthly billing uses scheduled sessions and prevents duplicate charge
     400,
   );
   assert.equal(f.db.prepare("SELECT count(*) n FROM invoice_index").get().n, 2);
+});
+
+test("PDF v3: consent channel, bank proposals require review, unique transfers and scoped evidence", async (t) => {
+  const f = await fixture(t),
+    c = await f.course();
+  await f.ok("guardianConsent", {
+    studentId: c.student,
+    guardian: "Guardian A",
+    consent: "yes",
+    channel: "sms",
+    purpose: "Attendance and fee updates",
+  });
+  const row = {
+    reference: "BANK-001",
+    date: today(),
+    amount: 30000,
+    description: transferReference(c.invoice.id),
+  };
+  await f.ok("importBankStatement", { rows: [row] });
+  await f.ok("importBankStatement", { rows: [row] });
+  assert.equal(
+    f.db.prepare("SELECT count(*) n FROM bank_statement_rows").get().n,
+    1,
+  );
+  assert.equal(readState(f.db, f.branch).ops.receipts.length, 0);
+  assert.equal(
+    (
+      await f.action("importBankStatement", {
+        rows: [{ ...row, amount: 40000 }],
+      })
+    ).status,
+    400,
+  );
+  await f.ok("importBankStatement", {
+    rows: [
+      { ...row, reference: "BAD-SUFFIX", description: row.description + "X" },
+    ],
+  });
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT matched_invoice_id FROM bank_statement_rows WHERE reference='BAD-SUFFIX'",
+      )
+      .get().matched_invoice_id,
+    null,
+  );
+  const proposal = f.db.prepare("SELECT * FROM bank_statement_rows").get();
+  await f.ok("postBankMatch", { id: proposal.id });
+  assert.equal(
+    (await f.action("postBankMatch", { id: proposal.id })).status,
+    400,
+  );
+  assert.equal(readState(f.db, f.branch).ops.receipts.length, 1);
+  const out = f.db.prepare("SELECT * FROM outbox").get();
+  assert.equal(out.status, "pending_configuration");
+  assert.equal(out.channel, "sms");
+  await f.ok("importBankStatement", {
+    rows: [{ ...row, reference: "OVER", amount: 999999 }],
+  });
+  assert.equal(
+    f.db
+      .prepare(
+        "SELECT matched_invoice_id FROM bank_statement_rows WHERE reference='OVER'",
+      )
+      .get().matched_invoice_id,
+    null,
+  );
+  const expense = await f.ok("expense", {
+    category: "Khác",
+    amount: 5000,
+    date: today(),
+    description: "Materials",
+    method: "Tiền mặt",
+  });
+  assert.equal(
+    (
+      await f.action("attachEvidence", {
+        expenseId: expense,
+        filename: "bad.png",
+        mime: "image/png",
+        base64: Buffer.from("not an image").toString("base64"),
+      })
+    ).status,
+    400,
+  );
+  const bytes =
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a4JkAAAAASUVORK5CYII=";
+  const evidence = await f.ok("attachEvidence", {
+    expenseId: expense,
+    filename: "receipt.png",
+    mime: "image/png",
+    base64: bytes,
+  });
+  const image = await f.request(
+    `/api/branches/${f.branch}/evidence/${evidence}`,
+    undefined,
+    f.owner,
+  );
+  assert.equal(image.status, 200);
+  assert.equal(image.data.toString("base64"), bytes);
+  const parent = await f.account("guardian@pdf.test", "parent", {
+    studentId: c.student,
+  });
+  assert.equal(
+    (
+      await f.request(
+        `/api/branches/${f.branch}/evidence/${evidence}`,
+        undefined,
+        parent,
+      )
+    ).status,
+    403,
+  );
+});
+
+test("PDF v3: 100-student opt-in demo, real role login, distribution confirmations, revision and period locks", async (t) => {
+  const f = await fixture(t);
+  await f.ok("loadPdfDemo", { password });
+  const state = readState(f.db, f.branch);
+  assert.equal(state.ops.students.length, 100);
+  assert.equal(state.ops.teachers.length, 7);
+  assert.equal(state.warehouse, null);
+  assert.equal((await f.action("loadPdfDemo", { password })).status, 400);
+  const login = async (email) => {
+    const r = await f.request("/api/login", { email, password });
+    assert.equal(r.status, 200);
+    return { cookie: r.cookie, csrf: r.data.csrf };
+  };
+  const lan = await login("lan.pdf@demo.invalid"),
+    tuan = await login("tuan.pdf@demo.invalid"),
+    teacher = await login("ha.pdf@demo.invalid");
+  const lesson = state.ops.lessons.find(
+    (l) =>
+      l.teacherId === "GV-1" &&
+      !state.ops.checkins.some((c) => c.lessonId === l.id),
+  );
+  await f.ok("checkin", { lessonId: lesson.id, simulate: true }, teacher);
+  const m = today().slice(0, 7),
+    share = await f.ok("prepareDistribution", { period: m });
+  assert.equal(
+    (await f.action("finalizeDistribution", { id: share })).status,
+    400,
+  );
+  await f.ok("confirmShare", { id: share, note: "Owner reviewed" });
+  await f.ok("confirmShare", { id: share, note: "Lan reviewed" }, lan);
+  await f.ok("confirmShare", { id: share, note: "Tuan reviewed" }, tuan);
+  assert.equal(
+    (await f.action("finalizeDistribution", { id: share }, lan)).status,
+    403,
+  );
+  await f.ok("expense", {
+    category: "Khác",
+    amount: 12345,
+    date: today(),
+    description: "New costs",
+    method: "Tiền mặt",
+  });
+  assert.equal(
+    (await f.action("finalizeDistribution", { id: share })).status,
+    400,
+  );
+  await f.ok("refreshDistribution", { id: share });
+  assert.equal(
+    f.db.prepare("SELECT revision FROM profit_periods WHERE id=?").get(share)
+      .revision,
+    2,
+  );
+  assert.equal(
+    (await f.action("finalizeDistribution", { id: share })).status,
+    400,
+  );
+  for (const auth of [f.owner, lan, tuan])
+    await f.ok(
+      "confirmShare",
+      { id: share, note: "Reviewed revised calculation" },
+      auth,
+    );
+  await f.ok("finalizeDistribution", { id: share });
+  assert.equal(
+    f.db.prepare("SELECT count(*) n FROM profit_confirmations").get().n,
+    6,
+  );
+  await f.ok("lockPeriod", { period: m, reason: "Reviewed and closed" });
+  const invoice = state.ops.invoices[0];
+  assert.equal(
+    (
+      await f.action("payment", {
+        invoiceId: invoice.id,
+        amount: 1,
+        method: "Tiền mặt",
+      })
+    ).status,
+    400,
+  );
+  assert.equal(
+    (
+      await f.action("expense", {
+        category: "Khác",
+        amount: 1,
+        date: today(),
+        description: "Blocked",
+        method: "Tiền mặt",
+      })
+    ).status,
+    400,
+  );
+  assert.equal((await f.action("createPayroll", { month: m })).status, 400);
+  const request = await f.ok(
+    "requestReopen",
+    { period: m, reason: "Correct a receipt" },
+    lan,
+  );
+  assert.equal(
+    (await f.action("approveReopen", { id: request }, lan)).status,
+    403,
+  );
+  await f.ok("approveReopen", { id: request });
+  await f.ok("expense", {
+    category: "Khác",
+    amount: 1,
+    date: today(),
+    description: "Allowed after approval",
+    method: "Tiền mặt",
+  });
+  assert.equal(
+    f.db.prepare("SELECT status FROM period_locks").get().status,
+    "open",
+  );
+  await f.ok("refreshDistribution", { id: share });
+  assert.equal(
+    f.db.prepare("SELECT count(*) n FROM profit_revisions").get().n,
+    3,
+  );
+  await f.ok("careSchedule", { enabled: "yes" });
+  assert.deepEqual(runWeeklyCare(f.db), [f.branch]);
+  assert.deepEqual(runWeeklyCare(f.db), []);
+  assert.equal(f.db.prepare("SELECT count(*) n FROM care_runs").get().n, 1);
+  assert.equal(careWeek(new Date("2026-11-29T18:00:00Z")), "2026-11-30");
+  await f.ok("careSchedule", { enabled: "no" });
+  assert.deepEqual(runWeeklyCare(f.db, new Date("2026-12-07T00:00:00Z")), []);
+  await f.ok("agent", {});
+  const snapshot = await f.request(
+    `/api/branches/${f.branch}/state`,
+    undefined,
+    f.owner,
+  );
+  assert.equal(
+    snapshot.data.presentation.analysis.sourceRevision,
+    snapshot.data.state.ops.revision,
+  );
+  assert(
+    snapshot.data.state.ops.drafts.length +
+      snapshot.data.state.ops.tasks.length >
+      0,
+  );
+  const work = await f.course();
+  assert.equal((await f.action("loadPdfDemo", { password })).status, 400);
+});
+
+test("PDF v3: simulation is blocked in a non-demo branch and no account can confirm another allocation", async (t) => {
+  const f = await fixture(t),
+    c = await f.course(),
+    teacher = await f.account("teacher@pdf.test", "teacher", {
+      teacherId: c.teacher,
+    });
+  assert.equal(
+    (
+      await f.action(
+        "checkin",
+        { lessonId: c.lesson.id, simulate: true },
+        teacher,
+      )
+    ).status,
+    400,
+  );
+  const unrelated = await f.account("unrelated@pdf.test", "director");
+  const member = await f.ok("member", {
+    name: "Owner",
+    contribution: "capital",
+    capital: 100000,
+    ownership: 100,
+    responsibility: "Operate",
+    accountId: f.owner.id,
+  });
+  await f.ok("agreement", {
+    name: "Single owner",
+    effective: today(),
+    terms: "All profit",
+    benefits: [{ memberId: member, percent: 100 }],
+  });
+  const share = await f.ok("prepareDistribution", {
+    period: today().slice(0, 7),
+  });
+  assert.equal(
+    (await f.action("confirmShare", { id: share, note: "Attempt" }, unrelated))
+      .status,
+    400,
+  );
+  await f.ok("contribution", {
+    memberId: member,
+    kind: "labor",
+    amount: 10000,
+    percent: 0,
+    date: today(),
+    terms: "No automatic ownership",
+  });
+  assert.equal(f.db.prepare("SELECT count(*) n FROM contributions").get().n, 1);
 });

@@ -6,7 +6,7 @@ import ServerApp, { EnquiryForm } from "./manage/ServerApp";
 ReactDOM.createRoot(document.getElementById("root")!).render(
   location.pathname.startsWith("/dang-ky") ? (
     <EnquiryForm />
-  ) : location.pathname.startsWith("/quan-tri") ? (
+  ) : !location.pathname.startsWith("/demo-v2") ? (
     <ServerApp />
   ) : (
     <StoreProvider>
