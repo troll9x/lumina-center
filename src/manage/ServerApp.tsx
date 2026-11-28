@@ -1,3 +1,5 @@
+import QRCode from "qrcode";
+import { DemoGuide, DemoAccounts, simpleActions } from "./DemoGuide";
 import {
   ResponsiveContainer,
   BarChart,
@@ -186,7 +188,9 @@ export default function ServerApp() {
     [busy, setBusy] = useState(false),
     [form, setForm] = useState<FormSpec | null>(null),
     [search, setSearch] = useState(""),
-    [draftRevision, setDraftRevision] = useState(0);
+    [draftRevision, setDraftRevision] = useState(0),
+    [showAll, setShowAll] = useState(false),
+    [demoStep, setDemoStep] = useState(0);
   const seq = useRef(0);
   async function loadSession() {
     const s = await api("/api/status");
@@ -194,6 +198,18 @@ export default function ServerApp() {
     try {
       const m = await api("/api/me");
       setMe(m);
+      if (s.demo && !me) {
+        const role = m.branches[0]?.role;
+        setView(
+          ["teacher", "parent", "student", "admissions"].includes(role)
+            ? "students"
+            : role === "accountant"
+              ? "finance"
+              : "organization",
+        );
+        if (role === "teacher") setDemoStep(2);
+        else if (role === "accountant") setDemoStep(3);
+      }
       setBranch((b) =>
         m.branches.some((x: Row) => x.id === b) ? b : m.branches[0]?.id || "",
       );
@@ -204,6 +220,84 @@ export default function ServerApp() {
   useEffect(() => {
     loadSession().catch((e) => setError(e.message));
   }, []);
+  function selectForm(f: FormSpec) {
+    if (!status?.demo) {
+      setForm(f);
+      return;
+    }
+    const scenario = status.demo.scenario;
+    const defaults: Record<string, Row> = {
+      student: {
+        name: "Nguyễn Demo Việt",
+        parent: "Phụ huynh Demo Việt",
+        zalo: "0909000099",
+        grade: "9",
+        birth: "2011-05-05",
+        school: "Trường minh họa",
+        courseId: "LOP-08",
+      },
+      openCourse: { id: "LOP-08" },
+      payment: {
+        invoiceId: scenario.cashInvoiceId,
+        amount: "100000",
+        method: "Tiền mặt",
+      },
+      checkin: { lessonId: scenario.lessonId },
+      attendance: { lessonId: scenario.lessonId },
+      createPayroll: { teacherId: "GV-1", adjustment: "0" },
+      contribution: {
+        kind: "capital",
+        amount: "1000000",
+        percent: "50",
+        terms: "Ghi nhận bổ sung phần góp minh họa",
+      },
+    };
+    setForm({
+      ...f,
+      fields: f.fields.map((field) => ({
+        ...field,
+        value: defaults[f.action]?.[field.key] ?? field.value,
+      })),
+    });
+  }
+  async function demoLogin(email: string) {
+    if (!status?.demo) return;
+    setBusy(true);
+    setError("");
+    try {
+      if (me) await api("/api/logout", me.csrf, {});
+      await api("/api/login", "", { email, password: status.demo.password });
+      setData(null);
+      setForm(null);
+      await loadSession();
+      const role = status.demo.accounts.find(
+        (a: Row) => a.email === email,
+      )?.role;
+      if (role === "teacher") {
+        setDemoStep(2);
+        setView("students");
+      } else if (role === "accountant") {
+        setDemoStep(3);
+        setView("finance");
+      } else if (role === "director") {
+        setDemoStep(4);
+        setView("organization");
+      } else if (["parent", "student", "admissions"].includes(role)) {
+        setView("students");
+      } else if (role === "owner") {
+        if (demoStep === 4) setView("organization");
+        else {
+          setDemoStep(0);
+          setView("organization");
+        }
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      await loadSession();
+    } finally {
+      setBusy(false);
+    }
+  }
   async function refresh() {
     if (!branch || !me) return;
     const token = ++seq.current;
@@ -343,7 +437,23 @@ export default function ServerApp() {
         {error && <p role="alert">{error}</p>}
       </main>
     );
-  if (!me) return <Auth setup={status.setupRequired} onSuccess={loadSession} />;
+  if (!me)
+    return (
+      <>
+        <Auth
+          setup={status.setupRequired}
+          onSuccess={loadSession}
+          demo={status.demo}
+          busyDemo={busy}
+          onDemoLogin={demoLogin}
+        />
+        {error && (
+          <p role="alert" className="manage-alert error">
+            {error}
+          </p>
+        )}
+      </>
+    );
   const o = data?.state.ops;
   void draftRevision;
   const offline = readDrafts(localStorage, me.id, branch);
@@ -428,6 +538,26 @@ export default function ServerApp() {
           </button>
         </header>
         <main className="manage-content">
+          {status.demo && (
+            <>
+              <DemoAccounts
+                demo={status.demo}
+                currentEmail={me.email}
+                busy={busy}
+                onLogin={demoLogin}
+              />
+              <DemoGuide
+                step={demoStep}
+                onStep={setDemoStep}
+                onView={(v) => {
+                  setView(v);
+                  setForm(null);
+                  setSearch("");
+                }}
+                view={view}
+              />
+            </>
+          )}
           <PageHeader
             eyebrow="HỆ THỐNG THÔNG TIN QUẢN TRỊ"
             title={display}
@@ -494,12 +624,6 @@ export default function ServerApp() {
                     </div>
                   ))}
                 </Panel>
-              )}
-              {data.branch.is_demo === 1 && (
-                <p className="manage-note v3-demo">
-                  DỮ LIỆU GIẢ LẬP · PDF v3 · 100 học viên · Không phát sinh
-                  thanh toán hay gửi tin thật.
-                </p>
               )}
               {(view === "intelligence" || view === "finance") && (
                 <>
@@ -584,61 +708,67 @@ export default function ServerApp() {
                           />
                         ))}
                       </div>
-                      <Panel
-                        title="Tài chính ba tháng gần đây"
-                        description="Tiền thực thu, doanh thu dịch vụ đã ghi nhận và chi phí được theo dõi riêng."
-                      >
-                        <div style={{ height: 310, padding: 20 }}>
-                          <ResponsiveContainer width="100%" height="100%">
-                            <BarChart data={data.report.trend}>
-                              <CartesianGrid
-                                strokeDasharray="3 3"
-                                vertical={false}
-                              />
-                              <XAxis dataKey="month" />
-                              <YAxis
-                                tickFormatter={(v) => `${v / 1000000} tr`}
-                              />
-                              <Tooltip
-                                formatter={(value: any) => money(Number(value))}
-                              />
-                              <Legend />
-                              <Bar
-                                name="Thực thu thuần"
-                                dataKey="income"
-                                fill="#3d6db4"
-                              />
-                              <Bar
-                                name="Doanh thu ghi nhận"
-                                dataKey="recognized"
-                                fill="#399d87"
-                              />
-                              <Bar
-                                name="Chi phí"
-                                dataKey="expenses"
-                                fill="#d9a056"
-                              />
-                            </BarChart>
-                          </ResponsiveContainer>
-                        </div>
-                      </Panel>
-                      <Panel
-                        title="Lãi/lỗ theo lớp trên cơ sở thực thu"
-                        description="Thu và chi được phân bổ về từng lớp; chi chung phân bổ theo buổi học."
-                      >
-                        <DataTable
-                          rows={data.report.rows}
-                          columns={[
-                            "name",
-                            "sessions",
-                            "revenue",
-                            "salary",
-                            "shared",
-                            "profit",
-                          ]}
-                          data={data}
-                        />
-                      </Panel>
+                      {(showAll || view === "intelligence") && (
+                        <>
+                          <Panel
+                            title="Tài chính ba tháng gần đây"
+                            description="Tiền thực thu, doanh thu dịch vụ đã ghi nhận và chi phí được theo dõi riêng."
+                          >
+                            <div style={{ height: 310, padding: 20 }}>
+                              <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={data.report.trend}>
+                                  <CartesianGrid
+                                    strokeDasharray="3 3"
+                                    vertical={false}
+                                  />
+                                  <XAxis dataKey="month" />
+                                  <YAxis
+                                    tickFormatter={(v) => `${v / 1000000} tr`}
+                                  />
+                                  <Tooltip
+                                    formatter={(value: any) =>
+                                      money(Number(value))
+                                    }
+                                  />
+                                  <Legend />
+                                  <Bar
+                                    name="Thực thu thuần"
+                                    dataKey="income"
+                                    fill="#3d6db4"
+                                  />
+                                  <Bar
+                                    name="Doanh thu ghi nhận"
+                                    dataKey="recognized"
+                                    fill="#399d87"
+                                  />
+                                  <Bar
+                                    name="Chi phí"
+                                    dataKey="expenses"
+                                    fill="#d9a056"
+                                  />
+                                </BarChart>
+                              </ResponsiveContainer>
+                            </div>
+                          </Panel>
+                          <Panel
+                            title="Lãi/lỗ theo lớp trên cơ sở thực thu"
+                            description="Thu và chi được phân bổ về từng lớp; chi chung phân bổ theo buổi học."
+                          >
+                            <DataTable
+                              rows={data.report.rows}
+                              columns={[
+                                "name",
+                                "sessions",
+                                "revenue",
+                                "salary",
+                                "shared",
+                                "profit",
+                              ]}
+                              data={data}
+                            />
+                          </Panel>
+                        </>
+                      )}
                     </>
                   ) : (
                     <div className="metrics">
@@ -664,11 +794,25 @@ export default function ServerApp() {
                   )}
                 </>
               )}
+              <div className="demo-action-toggle">
+                <strong>
+                  {showAll ? "Tất cả nghiệp vụ" : "Thao tác chính"}
+                </strong>
+                <button
+                  className="btn secondary small"
+                  onClick={() => setShowAll((v) => !v)}
+                >
+                  {showAll ? "Thu gọn thao tác" : "Xem tất cả chức năng"}
+                </button>
+              </div>
               <section className="manage-actions">
                 {forms
                   .filter(
                     (f) =>
-                      f.module === view && data.permissions.includes(f.action),
+                      f.module === view &&
+                      data.permissions.includes(f.action) &&
+                      (showAll ||
+                        (simpleActions[view] || []).includes(f.action)),
                   )
                   .map((f) => (
                     <button
@@ -676,7 +820,7 @@ export default function ServerApp() {
                       className={`btn ${form?.action === f.action ? "primary" : "secondary"} small`}
                       disabled={busy}
                       onClick={() => {
-                        setForm(f);
+                        selectForm(f);
                         setError("");
                       }}
                     >
@@ -684,7 +828,7 @@ export default function ServerApp() {
                       {f.title}
                     </button>
                   ))}
-                {view === "students" && data.role === "owner" && (
+                {showAll && view === "students" && data.role === "owner" && (
                   <>
                     <button
                       className="btn secondary small"
@@ -718,29 +862,31 @@ export default function ServerApp() {
                     )}
                   </>
                 )}
-                {view === "organization" && data.role === "owner" && (
-                  <button
-                    className="btn secondary small"
-                    onClick={() =>
-                      setForm({
-                        action: "$branch",
-                        title: "Tạo cơ sở mới",
-                        module: view,
-                        fields: [
-                          { key: "name", label: "Tên cơ sở" },
-                          { key: "address", label: "Địa chỉ" },
-                          {
-                            key: "legalForm",
-                            label: "Loại hình pháp lý theo hồ sơ trung tâm",
-                          },
-                        ],
-                      })
-                    }
-                  >
-                    Tạo cơ sở
-                  </button>
-                )}
-                {view === "security" && (
+                {showAll &&
+                  view === "organization" &&
+                  data.role === "owner" && (
+                    <button
+                      className="btn secondary small"
+                      onClick={() =>
+                        setForm({
+                          action: "$branch",
+                          title: "Tạo cơ sở mới",
+                          module: view,
+                          fields: [
+                            { key: "name", label: "Tên cơ sở" },
+                            { key: "address", label: "Địa chỉ" },
+                            {
+                              key: "legalForm",
+                              label: "Loại hình pháp lý theo hồ sơ trung tâm",
+                            },
+                          ],
+                        })
+                      }
+                    >
+                      Tạo cơ sở
+                    </button>
+                  )}
+                {showAll && view === "security" && (
                   <>
                     <button
                       className="btn secondary small"
@@ -884,7 +1030,12 @@ export default function ServerApp() {
                   onChange={(e) => setSearch(e.target.value)}
                 />
               </div>
-              <ModuleData view={view} data={data} search={search} />
+              <ModuleData
+                view={view}
+                data={data}
+                search={search}
+                compact={!showAll}
+              />
               <PresentationPanels
                 key={branch + view}
                 data={data}
@@ -934,8 +1085,14 @@ function accountFields(me: Session) {
 function Auth({
   setup,
   onSuccess,
+  demo,
+  busyDemo,
+  onDemoLogin,
 }: {
   setup: boolean;
+  demo?: Row;
+  busyDemo?: boolean;
+  onDemoLogin?: (email: string) => Promise<void>;
   onSuccess: () => Promise<void>;
 }) {
   const [error, setError] = useState(""),
@@ -965,6 +1122,19 @@ function Auth({
             ? "Tạo chủ sở hữu và cơ sở đầu tiên. Dữ liệu nghiệp vụ bắt đầu trống."
             : "Đăng nhập bằng tài khoản được cấp. Phạm vi dữ liệu được kiểm tra tại máy chủ."}
         </p>
+        {demo && onDemoLogin && (
+          <div className="demo-login">
+            <strong>DEMO ĐÃ CÓ SẴN DỮ LIỆU</strong>
+            <p>
+              100 học viên · 7 giáo viên · 3 thành viên. Chọn vai trò bên dưới
+              để vào ngay.
+            </p>
+            <DemoAccounts demo={demo} busy={!!busyDemo} onLogin={onDemoLogin} />
+            <small>
+              Mật khẩu mẫu: {demo.password} · Chỉ dùng cho bản demo cục bộ.
+            </small>
+          </div>
+        )}
         <form onSubmit={submit}>
           {setup && (
             <>
@@ -1100,7 +1270,9 @@ export function ActionForm({
   onSubmit: (p: Row, key: string) => Promise<any>;
   onCancel: () => void;
 }) {
-  const [lesson, setLesson] = useState(""),
+  const [lesson, setLesson] = useState(
+      spec.fields.find((f) => f.key === "lessonId")?.value || "",
+    ),
     [benefits, setBenefits] = useState<{ memberId: string; percent: string }[]>(
       [{ memberId: data.extra.member?.[0]?.id || "", percent: "100" }],
     );
@@ -1167,7 +1339,7 @@ export function ActionForm({
                 <select
                   name={field.key}
                   required={!field.optional}
-                  defaultValue=""
+                  defaultValue={field.value || ""}
                   onChange={
                     field.key === "lessonId"
                       ? (e) => setLesson(e.target.value)
@@ -1496,9 +1668,13 @@ function DataTable({
   data: Snapshot;
   search?: string;
 }) {
+  const [page, setPage] = useState(0);
+  useEffect(() => setPage(0), [search]);
   const filtered = rows.filter((r) =>
     JSON.stringify(r).toLocaleLowerCase().includes(search.toLocaleLowerCase()),
   );
+  const pages = Math.max(1, Math.ceil(filtered.length / 25));
+  const currentPage = Math.min(page, pages - 1);
   const all = [
     ...(Object.values(data.state.ops).filter(Array.isArray).flat() as Row[]),
     ...Object.values(data.extra).flat(),
@@ -1584,21 +1760,51 @@ function DataTable({
           </tr>
         </thead>
         <tbody>
-          {filtered.map((r, i) => (
-            <tr key={r.id || i}>
-              {columns.map((c) => (
-                <td key={c}>
-                  {c === "status" ? (
-                    <Badge>{format(c, r[c])}</Badge>
-                  ) : (
-                    format(c, r[c])
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
+          {filtered
+            .slice(currentPage * 25, (currentPage + 1) * 25)
+            .map((r, i) => (
+              <tr key={r.id || i}>
+                {columns.map((c) => (
+                  <td key={c}>
+                    {c === "status" ? (
+                      <Badge>{format(c, r[c])}</Badge>
+                    ) : (
+                      format(c, r[c])
+                    )}
+                  </td>
+                ))}
+              </tr>
+            ))}
         </tbody>
       </table>
+      <div className="table-pagination">
+        <span>
+          {currentPage * 25 + 1}–
+          {Math.min((currentPage + 1) * 25, filtered.length)} /{" "}
+          {filtered.length} dòng
+        </span>
+        {pages > 1 && (
+          <>
+            <button
+              className="btn secondary small"
+              disabled={currentPage === 0}
+              onClick={() => setPage(currentPage - 1)}
+            >
+              ← Trước
+            </button>
+            <span>
+              Trang {currentPage + 1}/{pages}
+            </span>
+            <button
+              className="btn secondary small"
+              disabled={currentPage === pages - 1}
+              onClick={() => setPage(currentPage + 1)}
+            >
+              Sau →
+            </button>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -1606,18 +1812,39 @@ export function ModuleData({
   view,
   data,
   search,
+  compact = false,
 }: {
   view: string;
   data: Snapshot;
   search: string;
+  compact?: boolean;
 }) {
   const o = data.state.ops,
     x = data.extra;
-  const panel = (title: string, rows: Row[], columns: string[]) => (
-    <Panel key={title} title={title}>
-      <DataTable rows={rows} columns={columns} data={data} search={search} />
-    </Panel>
-  );
+  const secondary = [
+    "Lịch học trong phạm vi",
+    "Lịch sử vốn/sở hữu",
+    "Quyết định tổ chức",
+    "Nhân sự",
+    "Hợp đồng (lưu hồ sơ)",
+    "Lương cố định theo hợp đồng",
+    "Phân công công việc",
+    "Đăng ký trực tuyến",
+    "Nhật ký tư vấn",
+    "Kiểm tra đầu vào",
+    "Môn học",
+    "Chương trình",
+    "Thiết bị",
+    "Xếp phòng",
+    "Doanh thu dịch vụ đã ghi nhận",
+    "Lịch sử hoàn tiền",
+  ];
+  const panel = (title: string, rows: Row[], columns: string[]) =>
+    compact && secondary.includes(title) ? null : (
+      <Panel key={title} title={title}>
+        <DataTable rows={rows} columns={columns} data={data} search={search} />
+      </Panel>
+    );
   const invoiceRows = o.invoices.map((i: Row) => ({
     ...i,
     balance: invoiceBalance(o, i as any),
@@ -2011,12 +2238,31 @@ export function ModuleData({
 function PaymentTools({ data }: { data: Snapshot }) {
   const [invoiceId, setInvoice] = useState(""),
     [receiptId, setReceipt] = useState(""),
-    [qr, setQr] = useState(false);
+    [qr, setQr] = useState(false),
+    [demoQr, setDemoQr] = useState("");
   const o = data.state.ops,
     invoice = o.invoices.find((i: Row) => i.id === invoiceId),
     receipt = o.receipts.find((r: Row) => r.id === receiptId);
   const amount = invoice ? invoiceBalance(o, invoice) : 0;
   const ref = transferReference(invoiceId);
+  useEffect(() => {
+    let active = true;
+    setDemoQr("");
+    if (qr && data.branch.is_demo === 1 && invoice && amount > 0)
+      QRCode.toDataURL(
+        `DEMO ONLY | ${ref} | ${amount} VND | KHONG THANH TOAN`,
+        { width: 270, margin: 2 },
+      )
+        .then((url) => {
+          if (active) setDemoQr(url);
+        })
+        .catch(() => {
+          if (active) setDemoQr("");
+        });
+    return () => {
+      active = false;
+    };
+  }, [qr, ref, amount, data.branch.is_demo, !!invoice]);
   const qrUrl =
     data.bank && invoice && amount > 0
       ? `https://img.vietqr.io/image/${data.bank.bankCode}-${data.bank.accountNumber}-compact2.svg?${new URLSearchParams({ amount: String(amount), addInfo: ref, accountName: data.bank.accountName })}`
@@ -2065,17 +2311,24 @@ function PaymentTools({ data }: { data: Snapshot }) {
               {qrUrl && (
                 <>
                   <button className="btn secondary" onClick={() => setQr(true)}>
-                    Tạo QR qua VietQR.io
+                    {data.branch.is_demo === 1
+                      ? "Tạo QR minh họa (không chuyển tiền)"
+                      : "Tạo QR qua VietQR.io"}
                   </button>
                   <small>
-                    Gửi số tài khoản, số tiền và mã khoản thu đến VietQR.io để
-                    tạo ảnh. Không gửi tên học viên.
+                    {data.branch.is_demo === 1
+                      ? "QR demo tạo ngay trên máy, không gửi dữ liệu ra ngoài và không dùng chuyển tiền. Giao dịch được minh họa bằng dòng sao kê giả lập."
+                      : "Gửi số tài khoản, số tiền và mã khoản thu đến VietQR.io để tạo ảnh. Không gửi tên học viên."}
                   </small>
-                  {qr && (
+                  {qr && (data.branch.is_demo !== 1 || demoQr) && (
                     <img
                       className="manage-qr"
-                      src={qrUrl}
-                      alt="QR chuyển khoản học phí"
+                      src={data.branch.is_demo === 1 ? demoQr : qrUrl}
+                      alt={
+                        data.branch.is_demo === 1
+                          ? "QR minh họa — không thanh toán"
+                          : "QR chuyển khoản học phí"
+                      }
                       referrerPolicy="no-referrer"
                     />
                   )}

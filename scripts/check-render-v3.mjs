@@ -98,6 +98,30 @@ try {
     assert(html.includes("<form"));
     assert(html.includes(spec.title));
   }
+  const { DemoGuide, DemoAccounts } = await vite.ssrLoadModule(
+    "/src/manage/DemoGuide.tsx",
+  );
+  const guide = renderToString(
+    createElement(DemoGuide, {
+      step: 2,
+      onStep: () => {},
+      onView: () => {},
+      view: "students",
+    }),
+  );
+  assert(guide.includes("DEMO-BUOI-HOM-NAY"));
+  assert(guide.includes("6. Báo cáo"));
+  const compact = renderToString(
+    createElement(ModuleData, {
+      view: "students",
+      data,
+      search: "",
+      compact: true,
+    }),
+  ).replace(/<!--.*?-->/g, "");
+  assert(compact.includes("25 / 100"));
+  assert(!compact.includes("Nhật ký tư vấn"));
+  console.log("PASS ready demo guide, compact view and 25-row pagination");
   console.log(
     "PASS v3 forms render: " +
       forms.filter((f) => data.permissions.includes(f.action)).length,

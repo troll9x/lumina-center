@@ -121,3 +121,56 @@ Các kết quả trên thuộc đợt nâng cấp phần mềm. Lần bổ sung 
 - Tái sử dụng kết quả kiểm thử/build đã hoàn tất ở đợt nâng cấp; lần bàn giao chỉ cập nhật ghi chú tài liệu và kiểm tra diff trước commit.
 - File DB, backup, cấu hình môi trường, dependency và output build vẫn được bỏ qua bởi `.gitignore`.
 - Mã commit và kết quả đồng bộ được kiểm chứng bằng Git sau thao tác push. Bàn giao mã nguồn không triển khai ứng dụng production.
+
+## Rà soát và chuẩn bị demo sẵn — 27/11/2026, phiên bản 3.1.0
+
+### Vấn đề phát hiện và xử lý
+
+- Quá nhiều nút cùng xuất hiện: mặc định chỉ hiện thao tác chính, có nút Xem tất cả chức năng; ẩn một số bảng phụ trong chế độ gọn.
+- Bảng lịch/học viên quá dài: phân trang 25 dòng, giữ tìm kiếm toàn bộ dữ liệu; ẩn lịch chi tiết ở báo cáo gọn.
+- Đổi vai trò vẫn mở màn hình cũ: chuyển màn hình theo vai trò giáo viên/kế toán/thành viên; không thay quyền backend.
+- Chưa có hướng dẫn ngay trên giao diện: thêm dải demo 6 bước, lời nhắc vai trò và các nút mở phần lương/phân chia.
+- Mất thời gian nhập khi trình bày: điền sẵn ví dụ học viên, lớp chờ, buổi điểm danh, khoản thu 100.000đ và giáo viên lập lương. Người dùng vẫn kiểm tra và xác nhận trước khi ghi.
+- API status còn báo phiên bản 2.1: cập nhật thành 3.1.0, đồng bộ phiên bản package.
+- QR phụ thuộc dịch vụ ngoài: cơ sở demo tạo QR minh họa cục bộ, không chuyển tiền hoặc gửi dữ liệu đến VietQR.io.
+
+### Dữ liệu và cách chạy
+
+- Thêm `server/readyDemo.mjs`, `scripts/demo.mjs`: chuẩn bị DB demo riêng với 100 học viên, 7 giáo viên, 14 lớp, 3 thành viên, 8 tài khoản; thêm phòng/chương trình/nhân sự/tư vấn/kiểm tra đầu vào/công việc.
+- Có buổi DEMO-BUOI-HOM-NAY, lớp LOP-08 chờ học viên thứ 3, một dòng sao kê DEMO-CK-001 đã khớp nhưng chưa ghi thu, các nháp chăm sóc và công việc để minh họa.
+- Đã chạy chuẩn bị dữ liệu trên máy, không reset DB `data/tri-thuc-viet.sqlite` hiện có. DB thường lúc kiểm tra có 0 tài khoản/0 cơ sở; các tiến trình ở cổng 3040/5174 được giữ nguyên.
+- `npm run demo`: chuẩn bị hoặc mở lại dữ liệu demo, chạy cổng 3042/5176. `npm run demo:fresh`: tạo file DB mới, giữ DB cũ và cập nhật đường dẫn bộ đang dùng. Tạo dữ liệu mới qua DB tạm, backup nhất quán thành DB đích sau khi chuẩn bị thành công.
+- Thông tin đăng nhập nhanh chỉ công khai trong chế độ demo được bật bằng lệnh demo và DB có hồ sơ mẫu; vẫn đăng nhập bằng API và kiểm tra quyền, không có cơ chế bỏ qua xác thực cho DB thường.
+- Mật khẩu cố định chỉ dùng cho dữ liệu giả lập. DB và thông tin sinh trong `data/` vẫn nằm ngoài Git.
+- Tệp giao diện: `src/manage/DemoGuide.tsx`, `ServerApp.tsx`, `manage.css`. Điều chỉnh cổng trong `scripts/dev.mjs`, `vite.config.ts` và Origin API theo cấu hình launcher.
+- Thêm [DEMO_NHANH.md](DEMO_NHANH.md); cập nhật README và đầu hướng dẫn PDF v3 để ưu tiên cách chạy đơn giản.
+
+### Kiểm tra
+
+- Thêm `tests/ready-demo.test.mjs`: kiểm thử qua HTTP đủ 8 vai trò và trọn vòng 6 bước, gồm mở lớp, công, điểm danh, thu tiền, sao kê, lương, ba người xác nhận, chốt kỳ, AI, duyệt tin và khóa sổ; kiểm tra chuẩn bị lại không ghi đè dữ liệu.
+- `npm test`: 29/29 qua. Build TypeScript/Vite thành công. Kiểm tra render các phân hệ/biểu mẫu được chạy lại.
+- Đã mở ứng dụng trên Edge, kiểm tra màn hình đăng nhập nhanh, menu, dải 6 bước, dữ liệu phần góp, chuyển sang Cô Hà, phân trang và biểu mẫu check-in tự chọn đúng DEMO-BUOI-HOM-NAY. Phát hiện vấn đề màn hình sau đổi vai trò qua kiểm tra này và sửa.
+- Zalo/SMS, ngân hàng và LLM thật chưa kết nối. Không tuyên bố đã kiểm tra hoàn hảo mọi thao tác/trình duyệt; báo cáo kiểm tra chi tiết trong tài liệu demo nhanh.
+- Chưa commit/push các thay đổi 3.1.0 trong đợt này.
+
+## Viết lại hướng dẫn demo hoàn chỉnh — 27/11/2026
+
+- Viết lại `DEMO_NHANH.md` thành tài liệu thống nhất cho bản 3.1: chuẩn bị/chạy/tạo bộ sạch, 8 tài khoản, hướng dẫn giao diện, 6 bước thao tác, lời dẫn thuyết trình, kết quả cần quan sát, tình huống mở rộng, xử lý lỗi, hỏi đáp, phân chia thời gian và checklist.
+- Đối chiếu tên nút, biểu mẫu và cách đổi vai trò với mã nguồn hiện tại. Làm rõ buổi DEMO-BUOI-HOM-NAY thuộc lớp Toán 8 mở rộng, khác LOP-08; phân biệt Chị Lan thành viên và Kế toán Lan Anh; tổng lương gồm mọi check-in chưa lập trong kỳ.
+- Giữ đường dẫn `DEMO_NHANH.md` để các liên kết hiện có tiếp tục hoạt động. Chỉ sửa tài liệu và nhật ký, không thay mã ứng dụng hay dữ liệu, không chạy lại bộ kiểm thử phần mềm.
+
+## Bỏ nội dung “DỮ LIỆU GIẢ LẬP” trong mã nguồn — 28/11/2026
+
+- Xóa dòng banner chứa cụm này trên giao diện quản trị và CSS riêng không còn dùng.
+- Bỏ câu chứa cụm này ở khối đăng nhập nhanh.
+- Đổi mô tả trong bộ khởi tạo dữ liệu thành “Phục vụ thuyết trình”.
+- Chỉ chỉnh nội dung hiển thị/mô tả, không sửa dữ liệu SQLite hiện có hoặc thay đổi nghiệp vụ.
+
+## Bàn giao bản 3.1 lên GitHub — 28/11/2026
+
+- Commit bản demo chuẩn bị sẵn dữ liệu, hướng dẫn 6 bước, đổi vai trò nhanh, biểu mẫu điền sẵn và giao diện thu gọn/phân trang.
+- Bao gồm hướng dẫn demo hoàn chỉnh và việc bỏ nội dung “DỮ LIỆU GIẢ LẬP” khỏi mã nguồn theo yêu cầu.
+- Nhánh bàn giao: `version-2`, repository `troll9x/lumina-center`.
+- Kết quả đã có: 29/29 kiểm thử nghiệp vụ/API qua ở đợt rà soát; build thành công sau thay đổi nội dung gần nhất. Lần bàn giao này cập nhật tài liệu và kiểm tra diff trước commit.
+- Các file SQLite, thông tin tài khoản sinh trong `data/`, dependency và thư mục build vẫn được bỏ qua bởi Git; mã nguồn tạo bộ demo được bàn giao để có thể chạy `npm run demo` trên máy khác.
+- Kết quả push và mã commit được đối chiếu bằng Git; không triển khai production.

@@ -1,3 +1,4 @@
+import { readyDemoInfo } from "./readyDemo.mjs";
 import { startWeeklyCare } from "./weeklyCare.mjs";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
@@ -34,9 +35,12 @@ export function createApp({
   databasePath = "data/tri-thuc-viet.sqlite",
   db: provided,
   staticDir = "dist",
+  demoMode = process.env.TTV_DEMO_MODE === "1",
   allowedOrigins = [
     "http://127.0.0.1:5174",
     "http://localhost:5174",
+    `http://127.0.0.1:${process.env.TTV_WEB_PORT || 5174}`,
+    `http://localhost:${process.env.TTV_WEB_PORT || 5174}`,
     `http://127.0.0.1:${process.env.TTV_PORT || 3040}`,
     `http://localhost:${process.env.TTV_PORT || 3040}`,
   ],
@@ -119,7 +123,8 @@ export function createApp({
       if (path === "/api/status" && req.method === "GET")
         return send(res, 200, {
           setupRequired: accountCount === 0,
-          version: "2.1",
+          version: "3.1.0",
+          demo: readyDemoInfo(db, demoMode),
           mode: "server",
           roles: roleLabels,
         });

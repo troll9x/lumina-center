@@ -441,10 +441,6 @@
   gap: 16px;
   flex-wrap: wrap;
 }
-.v3-demo {
-  border-left: 4px solid #bc873c;
-  background: #fff9ed;
-}
 
 @media (max-width: 720px) {
   .v3-nav-label {
@@ -455,4 +451,84 @@
     border-top: 0;
     padding-top: 13px;
   }
+}
+
+.demo-guide {
+  border: 1px solid #b4d7cf;
+  border-radius: 14px;
+  background: #f0faf7;
+  margin-bottom: 24px;
+  overflow: hidden;
+}
+.demo-step-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  background: #deefe9;
+  padding: 10px;
+}
+.demo-step-tabs button {
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #24594d;
+  padding: 10px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.demo-step-tabs button.active {
+  background: #176e5c;
+  color: white;
+}
+.demo-step-detail {
+  padding: 18px 22px;
+  line-height: 1.65;
+}
+.demo-step-detail p {
+  margin: 8px 0 14px;
+}
+.demo-accounts {
+  display: flex;
+  gap: 12px;
+  align-items: end;
+  flex-wrap: wrap;
+  margin: 0 0 18px;
+}
+.demo-accounts label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  flex: 1;
+  max-width: 390px;
+}
+.demo-accounts select {
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #bad3cb;
+  border-radius: 8px;
+}
+.demo-login {
+  border: 1px solid #b4d7cf;
+  border-radius: 10px;
+  padding: 16px;
+  background: #f0faf7;
+}
+.demo-action-toggle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.table-pagination {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  font-size: 13px;
+  color: #526b7d;
+  flex-wrap: wrap;
 }

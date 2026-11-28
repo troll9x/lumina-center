@@ -11,7 +11,7 @@ const children = [
       "--host",
       "127.0.0.1",
       "--port",
-      "5174",
+      process.env.TTV_WEB_PORT || "5174",
       "--strictPort",
     ],
     { stdio: "inherit", windowsHide: true },

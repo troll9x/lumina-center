@@ -1,3 +1,5 @@
+> **Bản 3.1 có demo chuẩn bị sẵn:** chạy `npm run demo`, mở http://127.0.0.1:5176/ và làm theo [DEMO_NHANH.md](DEMO_NHANH.md). Các bước thiết lập thủ công bên dưới chỉ cần khi chạy quản trị bình thường bằng `npm run dev`. Trong chế độ demo, QR là mã minh họa tạo cục bộ; chức năng nâng cao mở bằng nút Xem tất cả chức năng.
+
 # Kịch bản thuyết trình và demo — Trung tâm Tri Thức Việt, PDF v3
 
 Dùng cho bản quản trị tại `/` hoặc `/quan-tri`, theo vòng vận hành 6 bước ở slide 19. Thời lượng gợi ý 15–20 phút. Dữ liệu minh họa đều giả lập. Không dùng kịch bản ETL của bản `/demo-v2` cho bản này.

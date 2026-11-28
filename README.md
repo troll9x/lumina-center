@@ -1,8 +1,16 @@
-# Trung tâm Tri Thức Việt — bản demo theo PDF v3
+# Trung tâm Tri Thức Việt — bản demo 3.1 theo PDF v3
 
 Chỉnh sửa trực tiếp project hiện có theo `Xây_dựng_giải_pháp_HTTT_quản_lý_trung_tâm_dạy_học_v3.pdf`: **5 phân hệ nghiệp vụ + quản trị hệ thống**, cùng Node API và SQLite. Báo cáo đọc dữ liệu hiện tại, không có bước ETL ở chế độ quản trị.
 
-## Chạy ứng dụng
+## Demo đã có sẵn dữ liệu — nên dùng khi thuyết trình
+
+```powershell
+npm run demo
+```
+
+Mở **http://127.0.0.1:5176/**, chọn vai trò để vào ngay. Bộ mẫu nằm trong DB riêng, có sẵn 100 học viên, 7 giáo viên, 14 lớp, 8 tài khoản và dải hướng dẫn 6 bước. Các biểu mẫu chính được điền sẵn giá trị minh họa. Xem **[DEMO_NHANH.md](DEMO_NHANH.md)** trước khi trình bày. Muốn bộ sạch mới: dừng phiên demo, chạy `npm run demo:fresh` (tạo DB mới, không xóa DB cũ).
+
+## Chạy ứng dụng quản trị bình thường
 
 Cần Node.js 24+ (kiểm tra với Node 26). Mở terminal trong thư mục này:
 
